@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=NyolApp
+Exec=nyolapp
+Icon=nyolapp
+Categories=Education;Utility;
+Terminal=false

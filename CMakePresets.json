@@ -1,0 +1,29 @@
+{
+    "version": 8,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 30,
+        "patch": 0
+    },
+    "configurePresets": [{
+        "name": "hello",
+        "displayName": "Release (03 + debug symbols)",
+        "description": "Fast Release build with debugging information",
+        "generator": "Ninja",
+        "binaryDir": "${sourceDir}/build",
+        "cacheVariables": {
+            "CMAKE_BUILD_TYPE":"Release",
+            "CMAKE_C_COMPILER": "/usr/bin/gcc-13",
+            "CMAKE_CXX_COMPILER": "/usr/bin/g++-13",
+            "CMAKE_TOOLCHAIN_FILE": "/home/kevin-ouma/vcpkg/scripts/buildsystems/vcpkg.cmake",
+            "VCPKG_TARGET_TRIPLET":"x64-linux"
+        }
+    }
+],
+"buildPresets": [{
+    "name": "pro",
+    "configurePreset": "hello",
+    "displayName": "Build Release mode",
+    "configuration": "Release"
+}]
+}
