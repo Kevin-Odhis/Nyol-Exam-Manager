@@ -1,0 +1,6 @@
+build/
+*.o
+*.tar.gz
+*.deb
+*.sh
+*.Z
