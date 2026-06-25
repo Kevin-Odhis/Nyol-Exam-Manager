@@ -7,7 +7,7 @@ struct UserSchool{
     QString address;
     QString motto;
     QString category;
-    QString Shool_id;
+    QString School_id;
     QString school_head;
     // SubScription details
     QString subscription_status;

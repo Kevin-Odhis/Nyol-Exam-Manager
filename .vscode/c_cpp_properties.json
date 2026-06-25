@@ -1,18 +1,21 @@
 {
     "configurations": [
         {
-            "name": "Linux",
+            "name": "Windows-MSVC",
             "includePath": [
                 "${workspaceFolder}/**",
-                "${vcpkgRoot}/x64-linux/include/**",
-                "/home/kevin-ouma/QXlsx/QXlsx/header/",
-                "/home/kevin-ouma/vcpkg/QXlsx/QXlsx/header/"
+                "D:/dev/vcpkg/installed/x64-windows/include",
+                "D:/dev/vcpkg/installed/x64-windows/include/Qt6",
+                "D:/dev/vcpkg/QXlsx/QXlsx/header"
             ],
-            "defines": [],
-            "compilerPath": "/usr/bin/g++",
+            "defines": ["_DEBUG",
+                    "UNICODE",
+                    "_UNICODE"
+            ],
+            "compilerPath":"C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe",
             "cStandard": "c23",
             "cppStandard": "c++23",
-            "intelliSenseMode": "linux-gcc-x64"
+            "intelliSenseMode": "windows-msvc-x64"
         }
     ],
     "version": 4
