@@ -34,7 +34,7 @@ void SubjectModel::setSubjects(){
         {906,"Agriculture"},{906,"Agriculture & Nutrition"},{907,"Social Studies"},
         {908,"Christian Religious Education"},{911,"Creative Arts & Sports"},{912,"Pre-technical Studies"},
         {5,"Environmental Activities"},{6,"Creative Activities"},
-        {6,"Christian Religious Education Activities"}};
+        {7,"Christian Religious Education Activities"},{8,"Language Activities"},{9,"Reading Activities"}};
     }else{
          m_subjects={{101,"English"},{102,"Kiswahili"},{121,"Mathematics"},{231,"Biology"},{232,"Physics"},
         {233,"Chemistry"},{311,"History and Government"},{312,"Geography"},{313,"Christian Religious Education"},

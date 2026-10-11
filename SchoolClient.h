@@ -12,7 +12,7 @@ using grpc::Status;
 using School::add_subject_score;
 using School::AddExamRequest;
 using School::AddGradeRequest;
-using School::AddScoreRequest;
+using School::Add_bulk_ScoreRequest;
 using School::AddStudentRequest;
 using School::AddTeacherRequest;
 using School::Exam;
@@ -74,8 +74,9 @@ public:
     std::string DeleteTeacherSubject(const std::string &user, int t_code, const std::string &schoolid,
                                      const std::vector<School::GradeSub> &grade_subjects);
 
-    bool AddExam(const std::string &exam_name, int term, const std::vector<std::pair<std::string, bool>> &grades,
+    bool AddExam(const std::string &exam_name, int term,int year,const std::vector<std::pair<std::string, bool>> &grades,
                  const std::string &school_id, const std::string &userid);
+    std::string AddCombinedExam(const School::AddCombinedExamRequest& request,const std::string& userid);
     std::string AddExamToGrade(const School::AddExamToGradeRequest& request,const std::string &userid);
     ExamList GetExams(const std::string &school_id, const std::string &userid);
     std::string AddGrade(const Grade &grade, const std::vector<std::pair<int, std::string>> &l_areas, const std::string &school_id,
@@ -85,7 +86,7 @@ public:
     std::string UpdateGrade(int t_code, const std::string &current_grade, const std::string &school_id, const std::string &userid, const std::string &new_name = "",
                             const std::vector<std::pair<int, std::string>> &subj_code = {});
 
-    bool AddStudentScore(const add_subject_score &score, const std::string &school_id, const std::string &userid, int out_of);
+    bool AddStudentScore(const Add_bulk_ScoreRequest &score, const std::string &school_id, const std::string &userid);
     ExamReport StudentExamReport(const std::string &upi, const std::string &exam_name, const std::string &school_id, const std::string &userid);
     LearnersListperGrade LearnersListforSubject(int code, const std::string &subject, const std::string &grade,
                                                 const std::string &exam, const std::string &school_id, const std::string &userid, bool full_paper = false, int p_number = 0);
@@ -95,6 +96,8 @@ public:
 
     MeritList FetchStudentsScores(const std::string &grade, const std::string &exam, const std::string &school_id,
                                   const std::string &userid, bool full_paper);
+    MeritList FetchCombinedExamMerit(const School::CombinedMeritRequest& request,const std::string& userid);
+
     std::string setLoadedSubjects(const std::string &grade, const std::string &examname, const std::string &subject,
                                   const std::string &school_id, const std::string &userid, bool full_paper = false, int paper_number = 0);
     SubjectList fetchLoadedSubjects(const std::string &grade, const std::string &exam, const std::string &school_id, const std::string &userid);

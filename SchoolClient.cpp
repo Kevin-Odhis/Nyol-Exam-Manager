@@ -340,7 +340,7 @@ std::string SchoolClient::DeleteTeacherSubject(const std::string &user, int t_co
         throw std::runtime_error("Unexpected error occurred!");
     }
 }
-bool SchoolClient::AddExam(const std::string &exam_name, int term, const std::vector<std::pair<std::string, bool>> &grades,
+bool SchoolClient::AddExam(const std::string &exam_name, int term,int year,const std::vector<std::pair<std::string, bool>> &grades,
                            const std::string &school_id, const std::string &userid)
 {
     try
@@ -349,6 +349,7 @@ bool SchoolClient::AddExam(const std::string &exam_name, int term, const std::ve
         request.set_school_id(school_id);
         request.set_name(exam_name);
         request.set_term(term);
+        request.set_year(year);
         for (const auto &grad : grades)
         {
             School::exam_grade *sele = request.add_grades();
@@ -363,6 +364,29 @@ bool SchoolClient::AddExam(const std::string &exam_name, int term, const std::ve
         if (status.ok() && reply.success())
             return reply.success();
         throw std::runtime_error(std::to_string(status.error_code()) + ": " + status.error_message());
+    }
+    catch (const std::exception &e)
+    {
+        throw std::runtime_error(std::string(e.what()));
+    }
+    catch (...)
+    {
+        throw std::runtime_error("Unexpected error occurred!");
+    }
+}
+std::string SchoolClient::AddCombinedExam(const School::AddCombinedExamRequest& request,const std::string& userid){
+    try{
+        School::AddCombinedExamRequest addexamrequest;
+        addexamrequest.CopyFrom(request);
+        Response reply;
+        ClientContext context;
+        context.AddMetadata("userid",userid);
+        context.AddMetadata("schoolid",addexamrequest.school_id());
+        Status status=stub_->AddCombinedExam(&context,addexamrequest,&reply);
+        if(status.ok()){
+            return reply.message();
+        }
+        throw std::runtime_error(std::to_string(status.error_code()) + ": " + status.error_message()); 
     }
     catch (const std::exception &e)
     {
@@ -430,7 +454,7 @@ std::string SchoolClient::AddGrade(const Grade &grade, const std::vector<std::pa
         AddGradeRequest request;
         if (!level.empty())
         {
-            School::Category cate;
+            School::Category cate=School::Category::SECONDARY;
             if (School::Category_Parse(level, &cate))
             {
                 request.set_level(cate);
@@ -552,15 +576,12 @@ std::string SchoolClient::UpdateGrade(int t_code, const std::string &current_gra
         throw std::runtime_error("Unexpected error occurred!");
     }
 }
-bool SchoolClient::AddStudentScore(const add_subject_score &score, const std::string &school_id, const std::string &userid, int out_of)
+bool SchoolClient::AddStudentScore(const Add_bulk_ScoreRequest &score, const std::string &school_id, const std::string &userid)
 {
     try
     {
-        AddScoreRequest request;
-        request.set_school_id(school_id);
-        request.set_out_of(out_of);
-        add_subject_score *score_ptr = request.mutable_mark();
-        *score_ptr = score;
+        Add_bulk_ScoreRequest request;
+        request.CopyFrom(score);
         Response reply;
         ClientContext context;
         context.AddMetadata("userid", userid);
@@ -607,7 +628,7 @@ ExamReport SchoolClient::StudentExamReport(const std::string &upi, const std::st
     }
 }
 LearnersListperGrade SchoolClient::LearnersListforSubject(int code, const std::string &subject,
-                                                          const std::string &grade, const std::string &exam, const std::string &school_id, const std::string &userid, bool full_paper, int pp)
+            const std::string &grade, const std::string &exam, const std::string &school_id, const std::string &userid, bool full_paper, int pp)
 {
     try
     {
@@ -713,6 +734,25 @@ MeritList SchoolClient::FetchStudentsScores(const std::string &grade, const std:
         Status status = stub_->GradeMeritList(&context, request, &response);
         if (status.ok())
             return response;
+        throw std::runtime_error(std::to_string(status.error_code()) + ": " + std::string(status.error_message()));
+    }
+    catch (const std::exception &e)
+    {
+        throw std::runtime_error(std::string(e.what()));
+    }
+    catch (...)
+    {
+        throw std::runtime_error("Unexpected error occured!");
+    }
+}
+MeritList SchoolClient::FetchCombinedExamMerit(const School::CombinedMeritRequest& request,const std::string& userid){
+    try{
+        School::MeritList response;
+        ClientContext context;
+        context.AddMetadata("userid",userid);
+        context.AddMetadata("school_id",request.school_id());
+        Status status=stub_->GetCombinedExamMerit(&context,request,&response);
+        if(status.ok())return response;
         throw std::runtime_error(std::to_string(status.error_code()) + ": " + std::string(status.error_message()));
     }
     catch (const std::exception &e)

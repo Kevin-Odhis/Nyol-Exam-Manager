@@ -15,6 +15,7 @@
 #include <fstream>
 #include <QDateEdit>
 #include <QProgressDialog>
+#include <QInputDialog>
 
 SchoolApp::SchoolApp(QWidget *parent) : QMainWindow(parent), client(grpc::CreateChannel(
                                                                  "100.115.153.39:50051", grpc::InsecureChannelCredentials()))
@@ -1483,7 +1484,7 @@ void SchoolApp::buildcreategradepage()
         int t_code=gtcodeinput->text().toInt();
         QString grdlevel=combolevel->currentText();
         if(school_details.category=="JUNIOR"&&grdlevel=="--select--"){
-            QMessageBox::warning(this,"Grade level","Grade level field is needed");
+            QMessageBox::warning(this,"Grade level","Grade level field is needed!");
             return;
         }
         QModelIndexList selected=sublistview->selectionModel()->selectedIndexes();
@@ -2876,34 +2877,73 @@ void SchoolApp::buildcreateexampage()
 
     QVBoxLayout *vlayout = new QVBoxLayout(createexampage);
     vlayout->setSpacing(10);
-    QLabel *namelabel = new QLabel("Exam name:");
-    examnameinput = new QLineEdit();
-    examnameinput->setFocus();
-    examnameinput->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-    QHBoxLayout *hbox2 = new QHBoxLayout();
-    hbox2->addWidget(new QLabel("Select term:"));
-    termcombo = new QComboBox();
-    hbox2->addWidget(termcombo);
-    termcombo->addItems({"--select term--", "1", "2", "3"});
-    QLabel *examgradlabel = new QLabel("Select grades sitting for the exam:");
-    examgradlabel->setMaximumHeight(30);
-    grades_exam = new QListView();
-    if (grademodel->rowCount() <= 0)
-        LoadGrades();
-    grades_exam->setModel(grademodel);
-    grades_exam->setSelectionMode(QAbstractItemView::MultiSelection);
+    auto *typelabel = new QLabel("Select the type of Assessment:");
+    QCheckBox *normalexam = new QCheckBox("Normal");
+    QCheckBox *combinedexam = new QCheckBox("Combined");
+    auto *typegroup = new QButtonGroup(this);
+    typegroup->addButton(normalexam);
+    typegroup->addButton(combinedexam);
+    typegroup->setExclusive(true);
 
-    auto *savebtn = new QPushButton("create");
-    QPushButton *backbtn = new QPushButton("back");
-    QHBoxLayout *hbox = new QHBoxLayout();
-    hbox->addWidget(namelabel);
-    hbox->addWidget(examnameinput);
-    vlayout->addLayout(hbox);
-    vlayout->addLayout(hbox2);
-    vlayout->addWidget(examgradlabel);
+    auto *examtype_rowbox = new QHBoxLayout();
+    examtype_rowbox->addWidget(typelabel);
+    examtype_rowbox->addWidget(normalexam);
+    examtype_rowbox->addWidget(combinedexam);
+    examtype_rowbox->addStretch();
+    vlayout->addLayout(examtype_rowbox);
 
-    if (school_details.category == "SECONDARY")
-    {
+    connect(combinedexam, &QCheckBox::toggled, this, [=, this](bool checked)
+            {
+        if(checked){
+            CreateCombinedExam(vlayout);
+        } });
+
+    connect(normalexam, &QCheckBox::toggled, this, [=, this](bool checked)
+            {
+
+        while(vlayout->count()>1){
+            QLayoutItem* item=vlayout->takeAt(1);
+            if(QWidget* widget=item->widget()){
+                widget->deleteLater();
+            }else if(QLayout* childlayout=item->layout()){
+                while(QLayoutItem* childitem=childlayout->takeAt(0)){
+                    if(QWidget* childwidget=childitem->widget()){
+                        childwidget->deleteLater();
+                    }
+                    delete childitem;
+                }
+            }
+            delete item;
+        }
+
+        QLabel *namelabel = new QLabel("Assessment name:");
+        examnameinput = new QLineEdit();
+        examnameinput->setFocus();
+        examnameinput->setMaximumWidth(250);
+        QHBoxLayout *hbox = new QHBoxLayout();
+        hbox->addWidget(namelabel);
+        hbox->addWidget(examnameinput);
+        hbox->addStretch();
+        vlayout->addLayout(hbox);
+
+        if(!checked)return;
+
+        QHBoxLayout *hbox2 = new QHBoxLayout();
+        hbox2->addWidget(new QLabel("Select term:"));
+        termcombo = new QComboBox();
+        hbox2->addWidget(termcombo);
+        hbox2->addStretch();
+        termcombo->addItems({"--select term--", "1", "2", "3"});
+        auto *examgradlabel = new QPlainTextEdit("Select grades sitting for the Assessment:");
+        examgradlabel->setMaximumHeight(50);
+        examgradlabel->setReadOnly(true);
+
+        auto *savebtn = new QPushButton("create");
+        QPushButton *backbtn = new QPushButton("back");
+
+        vlayout->addLayout(hbox2);
+        vlayout->addWidget(examgradlabel);
+
         for (int i = 0; i < grademodel->rowCount(); ++i)
         {
             const Return_Grade &grde = grademodel->getGradeAt(i);
@@ -2913,9 +2953,17 @@ void SchoolApp::buildcreateexampage()
 
             QLabel *typelabel = new QLabel("select type:");
             auto *typecombo = new QComboBox();
-            typecombo->addItems({"--select type--", "Single Paper", "Full Paper"});
+            if (grde.level() == School::PRIMARY)
+            {
+                typecombo->addItems({"--select type--", "Single Paper"});
+            }
+            else
+            {
+                typecombo->addItems({"--select type--", "Single Paper", "Full Paper"});
+            }
+
+            typecombo->setCurrentIndex(0);
             typecombo->setEnabled(false);
-            typecombo->setCurrentIndex(1);
             connect(grdlabel, &QCheckBox::toggled, typecombo, &QComboBox::setEnabled);
 
             exambox->addWidget(grdlabel);
@@ -2924,28 +2972,24 @@ void SchoolApp::buildcreateexampage()
             grade_rows.emplace_back(grdlabel, typecombo);
             vlayout->addLayout(exambox);
         }
-    }
-    else
-    {
-        vlayout->addWidget(grades_exam);
-    }
 
-    auto *hbox1 = new QHBoxLayout();
-    hbox1->addWidget(savebtn);
-    hbox1->addWidget(backbtn);
-    vlayout->addLayout(hbox1);
+        auto *hbox1 = new QHBoxLayout();
+        hbox1->addWidget(savebtn);
+        hbox1->addWidget(backbtn);
+        vlayout->addLayout(hbox1); //});
+
     vlayout->addStretch();
 
     connect(backbtn, &QPushButton::clicked, this, [this]()
             {
         if(examnameinput)examnameinput->clear();
-        grades_exam->clearSelection();
         termcombo->setCurrentIndex(0);
         stack->setCurrentWidget(exampage); });
     connect(savebtn, &QPushButton::clicked, this, [this]()
             {
         QString name=examnameinput->text().trimmed();
         QString year=QDate::currentDate().toString("yyyy");
+        int ass_year=year.toInt();
         auto term=termcombo->currentText().trimmed();
 
         std::vector<std::pair<std::string,bool>>selected_grades;
@@ -2957,55 +3001,43 @@ void SchoolApp::buildcreateexampage()
                     if(row.second->currentText().trimmed()=="--select type--"){
                         auto msg="Exam type was not selected for "+grade;
                         QMessageBox::warning(this,"Selection",msg);
-                        return;
+                        continue;
                     }
                     if(row.second->currentText().trimmed()=="Full Paper")full=true;
                     selected_grades.emplace_back(grade.toStdString(),full);
                 }
             }
         }
-        std::vector<std::pair<std::string,bool>>grades;
-        QModelIndexList selected=grades_exam->selectionModel()->selectedIndexes();
-        for(const QModelIndex& index:selected){
-            std::string grade=index.data(Qt::DisplayRole).toString().toStdString();
-            grades.emplace_back(grade,false);
-        }
+       
         if(term=="--select term--"){
             QMessageBox::warning(createexampage,"warning","You've not selected the term!");
             return;
         }
-        bool nograde=(school_details.category=="SECONDARY")? selected_grades.empty():grades.empty();
-        if(name.isEmpty()||nograde){
-            QMessageBox::warning(createexampage,"warning","exam name and grades are required.");
+        if(selected_grades.empty()){
+            QMessageBox::warning(this,"No grade Selected","Please select at least one grade");
+            return;
+        }
+        if(name.isEmpty()){
+            QMessageBox::warning(createexampage,"warning","Assessment name is required.");
             return;
         }
         std::string ex_name=(name+" ("+term+", "+year+")").toStdString();
         int exam_term=term.toInt();
 
-        QFuture<void>future=QtConcurrent::run([this,ex_name,exam_term,grade=std::move(grades),selected_grades](){
+        QFuture<void>future=QtConcurrent::run([this,ex_name,exam_term,ass_year,selected_grades](){
             std::string s_id=currentUser.school_id.toStdString();
             try{
                 std::string user="Name: "+currentUser.teachername.toStdString()+" code:"+std::to_string(currentUser.teachercode);
-                bool success=false;
-                if(school_details.category=="SECONDARY"){
-                if(selected_grades.empty()){
-                    QMetaObject::invokeMethod(this,[this](){
-                        QMessageBox::warning(this,"No grade Selected","Please select at least one grade");
-                    },Qt::QueuedConnection);
-                    return;
-                }
-                success=client.AddExam(ex_name,exam_term,selected_grades,s_id,user);
-                for(const auto& cle:grade_rows){
-                    cle.first->setChecked(false);
-                    cle.second->setCurrentIndex(0);
-                }
-                }else{
-                    success=client.AddExam(ex_name,exam_term,grade,s_id,user);
-                }
+                bool success=client.AddExam(ex_name,exam_term,ass_year,selected_grades,s_id,user);
+
                  QMetaObject::invokeMethod(this,[this,success](){
-                    if(success)
-                    QMessageBox::information(this,"Assessment Creation","Assessment created successsfully.");
-                        if(grades_exam)grades_exam->clearSelection();
+                    if(success){
+                        for(const auto& cle:grade_rows){
+                            cle.first->setChecked(false);
+                            cle.second->setCurrentIndex(0);
+                        }
+                    
+                        QMessageBox::information(this,"Assessment Creation","Assessment created successsfully.");
                         if(examnameinput)examnameinput->clear();
                         if(termcombo)termcombo->setCurrentIndex(0);
 
@@ -3013,7 +3045,10 @@ void SchoolApp::buildcreateexampage()
                         LoadExams();
                         LoadTeachers();
                         PopulateMyGradesPage();
-                    },Qt::QueuedConnection);
+                    }else{
+                        QMessageBox::warning(this,"Assessment Creation","Failed to create assessment.");
+                    }
+                },Qt::QueuedConnection);
             }
             catch(const std::runtime_error&e){
                 QMetaObject::invokeMethod(this,[this,e=QString::fromStdString(e.what())](){
@@ -3040,8 +3075,283 @@ void SchoolApp::buildcreateexampage()
             if(!safewatcher)return;
             safewatcher->deleteLater();
         });
-        watcher->setFuture(future); });
+        watcher->setFuture(future); }); });
 }
+void SchoolApp::CreateCombinedExam(QVBoxLayout *v_layout)
+{
+    while (v_layout->count() > 1)
+    {
+        QLayoutItem *item = v_layout->takeAt(1);
+        if (QWidget *widget = item->widget())
+        {
+            widget->deleteLater();
+        }
+        else if (QLayout *childlayout = item->layout())
+        {
+            while (QLayoutItem *childitem = childlayout->takeAt(0))
+            {
+                if (QWidget *childwidget = childitem->widget())
+                {
+                    childwidget->deleteLater();
+                }
+                delete childitem;
+            }
+        }
+        delete item;
+    }
+
+    QLabel *Examnamelabel = new QLabel("Enter the Assessment name:");
+    QLineEdit *Examnameinput = new QLineEdit();
+    Examnameinput->setMaximumWidth(200);
+    Examnameinput->setPlaceholderText("ENDTERM COMBINED");
+    Examnameinput->setFocus();
+    QLabel *currenttermlabel = new QLabel("Current Term:");
+    auto *currenttermcombo = new QComboBox();
+    currenttermcombo->addItems({"--select--", "1", "2", "3"});
+    currenttermcombo->setCurrentIndex(0);
+    auto Examnamehbox = new QHBoxLayout();
+    Examnamehbox->addWidget(Examnamelabel);
+    Examnamehbox->addWidget(Examnameinput);
+    Examnamehbox->addWidget(currenttermlabel);
+    Examnamehbox->addWidget(currenttermcombo);
+    Examnamehbox->addStretch();
+    v_layout->addLayout(Examnamehbox);
+
+    auto *examperiodtitle = new QPlainTextEdit("Enter the period for the assessments:");
+    examperiodtitle->setMaximumHeight(50);
+    examperiodtitle->setReadOnly(true);
+    v_layout->addWidget(examperiodtitle);
+
+    QLabel *c_termlabel = new QLabel("Select Term");
+    QComboBox *c_termcombo = new QComboBox();
+    c_termcombo->setMaximumWidth(70);
+    c_termcombo->addItems({"--select--", "1", "2", "3"});
+    c_termcombo->setCurrentIndex(0);
+    auto c_termhbox = new QHBoxLayout();
+    c_termhbox->addWidget(c_termlabel);
+    c_termhbox->addWidget(c_termcombo);
+    c_termhbox->addStretch();
+    v_layout->addLayout(c_termhbox);
+
+    QLabel *c_yearlabel = new QLabel("Select the year:");
+    QComboBox *c_yearcombo = new QComboBox();
+    int currentYear = QDate::currentDate().year();
+    for (int i = currentYear; i >= currentYear - 4; --i)
+    {
+        c_yearcombo->addItem(QString::number(i));
+    }
+    c_yearcombo->setMaximumWidth(70);
+    c_yearcombo->setCurrentIndex(0);
+    QPushButton *c_findexamsbtn = new QPushButton("Find Assessments");
+    auto c_yearhbox = new QHBoxLayout();
+    c_yearhbox->addWidget(c_yearlabel);
+    c_yearhbox->addWidget(c_yearcombo);
+    c_yearhbox->addWidget(c_findexamsbtn);
+    c_yearhbox->addStretch();
+    v_layout->addLayout(c_yearhbox);
+
+    auto *c_examslistlabel = new QLabel("Select the Assessments below to combine and their weights:");
+    v_layout->addWidget(c_examslistlabel);
+
+    connect(c_findexamsbtn, &QPushButton::clicked, this, [=, this]()
+            {
+        if (!examrowlayout_tracker.isEmpty())
+        {
+            for (auto *item : examrowlayout_tracker)
+            {
+                v_layout->removeItem(item);
+
+                while (QLayoutItem *itemchild = item->takeAt(0))
+                {
+                    if (QWidget *widget = itemchild->widget())
+                        widget->deleteLater();
+
+                    delete itemchild;
+                }
+
+                delete item;
+            }
+        }
+
+        examrowlayout_tracker.clear();
+        combinedexam_tracker.clear();
+
+        if(exammodel->rowCount()==0)return;
+        int examyear=c_yearcombo->currentText().toInt();
+        auto termtext=c_termcombo->currentText();
+        int examterm=0;
+        if(termtext!="--select--"){
+            examterm=termtext.toInt();
+        }
+        int index=6;
+
+        for(int i=0;i<exammodel->rowCount();++i){
+            const auto& assess=exammodel->getExamAt(i);
+            if(examterm!=0){
+                if(assess.term()!=examterm)continue;
+
+                auto* c_examcheckbox=new QCheckBox(QString::fromStdString(assess.exam_name()));
+                auto* c_weightlabel=new QLabel("Weight");
+                auto* c_weightinput=new QLineEdit();
+                c_weightinput->setPlaceholderText("50%");
+                c_weightinput->setMaximumWidth(50);
+                auto *examrowhbox=new QHBoxLayout();
+                examrowhbox->addWidget(c_examcheckbox);
+                examrowhbox->addWidget(c_weightlabel);
+                examrowhbox->addWidget(c_weightinput);
+                examrowhbox->addStretch();
+
+                combinedexam_tracker[c_examcheckbox]=c_weightinput;
+                examrowlayout_tracker.push_back(examrowhbox);
+                v_layout->insertLayout(index++,examrowhbox);
+            }else{
+                if(assess.year()!=examyear)continue;
+
+                auto* c_examcheckbox=new QCheckBox(QString::fromStdString(assess.exam_name()));
+                auto* c_weightlabel=new QLabel("Weight");
+                auto* c_weightinput=new QLineEdit();
+                c_weightinput->setPlaceholderText("50%");
+                c_weightinput->setMaximumWidth(50);
+                auto *examrowhbox=new QHBoxLayout();
+                examrowhbox->addWidget(c_examcheckbox);
+                examrowhbox->addWidget(c_weightlabel);
+                examrowhbox->addWidget(c_weightinput);
+                examrowhbox->addStretch();
+
+                combinedexam_tracker[c_examcheckbox]=c_weightinput;
+                examrowlayout_tracker.push_back(examrowhbox);
+                v_layout->insertLayout(index++,examrowhbox);
+            }
+
+        } });
+    auto *c_gradeslabel = new QPlainTextEdit("Select grades for the combined Assessments:");
+    c_gradeslabel->setReadOnly(true);
+    c_gradeslabel->setMaximumHeight(50);
+    v_layout->addWidget(c_gradeslabel);
+
+    if (grademodel->rowCount() > 0)
+    {
+        combinedexam_grades.clear();
+        for (int i = 0; i < grademodel->rowCount(); ++i)
+        {
+            const auto &grade = grademodel->getGradeAt(i);
+            auto *c_gradecheckbox = new QCheckBox(QString::fromStdString(grade.name()));
+            combinedexam_grades.push_back(c_gradecheckbox);
+            v_layout->addWidget(c_gradecheckbox);
+        }
+    }
+
+    auto *savebtn = new QPushButton("create");
+    auto *backbtn = new QPushButton("back");
+    auto *btnhbox = new QHBoxLayout();
+    btnhbox->addWidget(savebtn);
+    btnhbox->addWidget(backbtn);
+
+    v_layout->addLayout(btnhbox);
+    v_layout->addStretch();
+
+    connect(backbtn, &QPushButton::clicked, this, [=, this]()
+            {
+        stack->setCurrentWidget(exampage);
+        combinedexam_grades.clear();
+        combinedexam_tracker.clear(); });
+    connect(savebtn, &QPushButton::clicked, this, [=, this]()
+            {
+                QString ex_name = Examnameinput->text().trimmed();
+
+                int current_year = QDate::currentDate().year();
+                auto termtext = currenttermcombo->currentText();
+                if (termtext == "--select--")
+                {
+                    QMessageBox::warning(this, "Term!", "Select the current term");
+                    return;
+                }
+                std::string exam_name=(ex_name+" ("+termtext+", "+QString::number(current_year)+")").toStdString();
+                int current_term = termtext.toInt();
+                if (combinedexam_tracker.isEmpty())
+                {
+                    QMessageBox::warning(this, "No Assessements", "There are no previous Assessments available!");
+                    return;
+                }
+                School::AddCombinedExamRequest request;
+                for (const auto &item: combinedexam_tracker.asKeyValueRange())
+                {
+                    if (!item.first->isChecked())
+                        continue;
+                    auto *selected_exam = request.add_exams();
+                    std::string s_exam=item.first->text().toStdString();
+                    selected_exam->set_exam_name(s_exam);
+                    QString weight = item.second->text();
+
+                    selected_exam->set_weight(weight.toInt());
+                }
+                if (request.exams_size() <= 1)
+                {
+                    QMessageBox::warning(this, "Not Selected", "Please, Select at least two Assessements to combine");
+                    return;
+                }
+
+                auto *selected_grades = request.add_grades();
+                if (!combinedexam_grades.isEmpty())
+                {
+                    for (const auto &item : combinedexam_grades)
+                    {
+                        if (!item->isChecked())
+                            continue;
+                        selected_grades->set_grade(item->text().toStdString());
+                        selected_grades->set_full_paper(false);
+                    }
+                }
+                if (request.grades_size() == 0)
+                {
+                    QMessageBox::warning(this, "Grades Empty", "Select at least one grade");
+                    return;
+                }
+                request.set_term(current_term);
+                request.set_year(current_year);
+                request.set_combined_exam(true);
+                request.set_analysed(false);
+                request.set_combinedexam_name(exam_name);
+                std::string s_id=currentUser.school_id.toStdString();
+                request.set_school_id(s_id);
+
+        [[maybe_unused]] QFuture<void> future = QtConcurrent::run([=, this]()
+        {
+            try{
+                std::string user="Name: "+currentUser.teachername.toStdString()+" code:"+std::to_string(currentUser.teachercode);
+                std::string response=client.AddCombinedExam(request,user);
+
+                QMetaObject::invokeMethod(this,[=,this](){
+                    auto msg=QString::fromStdString(response);
+                    QMessageBox::information(this,"created",msg);
+                },Qt::QueuedConnection);
+            }
+            catch(const std::runtime_error&e){
+                QMetaObject::invokeMethod(this,[this,e=QString::fromStdString(e.what())](){
+                    if(e.contains("Connection timed out")||e.contains("failed to connect")){
+                        QMessageBox::critical(this,"Error","Failed to connect. Please, check your internet connection and try again.");
+                    }else if(e.contains("No suitable servers found")){
+                        QMessageBox::critical(this,"Error","Server is currently unavailable, please, try again later");
+                    } 
+                    else {
+                    QMessageBox::critical(this,"Error",e);
+                    }
+                },Qt::QueuedConnection);
+            }
+            catch(const std::exception& e){
+                auto msg=QString::fromStdString(std::string(e.what()));
+                QMetaObject::invokeMethod(this,[this,msg](){
+                    QMessageBox::critical(this,"Internal error!",msg);
+                },Qt::QueuedConnection);
+            }
+            catch(...){
+                QMetaObject::invokeMethod(this,[this](){
+                    QMessageBox::critical(this,"Error","Unexpected occurred, kindly try again!");
+                },Qt::QueuedConnection);
+            } 
+        }); });
+}
+
 void SchoolApp::buildmygradespage()
 {
     mygradepage = new QWidget();
@@ -3130,7 +3440,8 @@ void SchoolApp::PopulateMyGradesPage()
                 {"Christian Religious Education", 1},
                 {"Creative Arts & Sports", 1},
                 {"Pre-technical Studies", 1},
-                {"Agriculture", 1}};
+                {"Agriculture", 1},
+                {"Agriculture & Nutrition", 1}};
         }
 
         if (teachermodel->rowCount() <= 0)
@@ -3208,9 +3519,8 @@ void SchoolApp::PopulateMyGradesPage()
 
                 QLabel *sublabel =
                     new QLabel(QString::fromStdString(grd.second));
-
-                sublabel->setSizePolicy(QSizePolicy::Expanding,
-                                        QSizePolicy::Preferred);
+                gradlabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+                sublabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
                 std::string subj = grd.second;
 
@@ -3229,13 +3539,12 @@ void SchoolApp::PopulateMyGradesPage()
 
                     vadd_layout->addWidget(addbtn);
                     vadd_layout->addWidget(viewbtn);
-                    vadd_layout->addStretch();
 
                     buttons.emplace_back(addbtn, viewbtn);
 
                     hadd_layout->addLayout(vadd_layout);
                 }
-                hadd_layout->addStretch();
+
                 auto *hbox_layout = new QHBoxLayout();
 
                 hbox_layout->addWidget(gradlabel);
@@ -3278,7 +3587,8 @@ void SchoolApp::PopulateMyGradesPage()
 
                 QLabel *sublabel = new QLabel(QString::fromStdString(grd.second));
 
-                sublabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+                sublabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+                gradlabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
                 auto *addscorebtn = new QPushButton("add scores");
 
@@ -3319,19 +3629,20 @@ void SchoolApp::PopulateMyGradesPage()
     }
 
     mygradevlayout->addWidget(backbtn);
+    mygradevlayout->addStretch();
 
     connect(backbtn, &QPushButton::clicked, this, [this]()
             {
                 templayouts.clear();
 
-                if (isAdmin())
-                {
-                    stack->setCurrentWidget(exampage);
-                }
-                else
-                {
-                    stack->setCurrentWidget(homepage);
-                } });
+            if (isAdmin())
+            {
+                stack->setCurrentWidget(exampage);
+            }
+            else
+            {
+                stack->setCurrentWidget(homepage);
+            } });
 }
 
 void SchoolApp::builddownloadpage()
@@ -3353,13 +3664,13 @@ void SchoolApp::builddownloadpage()
     gradehbox->addStretch();
 
     QLabel *examlabel = new QLabel("Select Exam:");
+    examlabel->setMaximumWidth(200);
     QComboBox *examcombo = new QComboBox();
     examcombo->addItem("--select--");
-
+    examcombo->setMaximumWidth(150);
     auto *examhbox = new QHBoxLayout();
     examhbox->addWidget(examlabel);
     examhbox->addWidget(examcombo);
-    examhbox->addStretch();
 
     auto *meritlabel = new QLabel("Download Analysed MeritList");
     auto *meritlistbtn = new QPushButton("MeritList");
@@ -3410,7 +3721,8 @@ void SchoolApp::builddownloadpage()
             if(item.analysed()){
                 examcombo->addItem(QString::fromStdString(item.exam_name()));
             }
-        } });
+        } 
+        examcombo->setCurrentIndex(0); });
     connect(examcombo, &QComboBox::currentTextChanged, this, [this, reportbtn, meritlistbtn](const QString &text)
             {
         bool valid=(text!="--select--");
@@ -3446,12 +3758,36 @@ void SchoolApp::builddownloadpage()
                     subject_order.emplace_back(item.code(), item.subject());
                 }
                 bool full_paper = false;
+                bool combinedexam=false;
+                std::vector<School::exam_weight>exams_to_combine={};
                 for (const auto &item : grd.exams())
                 {
                     if (item.exam_name() == exam)
                     {
                         full_paper = item.full_paper();
+                        combinedexam=item.combined_exam();
+                        if(combinedexam){
+                            for(const auto& exa:item.combinedexams()){
+                                School::exam_weight ele;
+                                ele.set_exam_name(exa.exam_name());
+                                ele.set_weight(exa.weight());
+                                exams_to_combine.push_back(ele);
+                            }
+                        }
                         break;
+                    }
+                }
+                
+                if(combinedexam){
+                    for(auto& ele_exa:exams_to_combine){
+                        for(const auto &item : grd.exams()){
+                            if(ele_exa.exam_name()==item.exam_name()){
+                                bool full=item.full_paper();
+                                ele_exa.set_full_paper(item.full_paper());
+                                break;
+                            };
+                           
+                        }
                     }
                 }
                 model->SetSubjectOrder(subject_order);
@@ -3474,49 +3810,98 @@ void SchoolApp::builddownloadpage()
             exporttoExcel(model,file);
             meritlistbtn->setEnabled(true);
             reportbtn->setEnabled(true);
-            gradecombo->setCurrentIndex(0); }); });
+            gradecombo->setCurrentIndex(0); },exams_to_combine); });
 
     connect(reportbtn, &QPushButton::clicked, this, [this, reportbtn, gradecombo, meritlistbtn, examcombo]()
             {
-                if(!isStatusActive())return;
+        if (!isStatusActive())
+            return;
         reportbtn->setEnabled(false);
         meritlistbtn->setEnabled(false);
-        MeritListModel* studentmodel= new MeritListModel(this,school_details.category.toStdString());
-        std::string assmnt=examcombo->currentText().toStdString();
+        MeritListModel *studentmodel = new MeritListModel(this, school_details.category.toStdString());
+        std::string assmnt = examcombo->currentText().toStdString();
 
-        auto gradename=gradecombo->currentText().toStdString();
-        if(assmnt=="--select--"||gradename=="--select--"){
-            QMessageBox::warning(this,"Selection Error","Please select a grade and exam!");
+        auto gradename = gradecombo->currentText().toStdString();
+        if (assmnt == "--select--" || gradename == "--select--")
+        {
+            QMessageBox::warning(this, "Selection Error", "Please select a grade and exam!");
             reportbtn->setEnabled(true);
             meritlistbtn->setEnabled(true);
             return;
         }
-        int grdidx=grademodel->getGradeByName(gradename);
-        Return_Grade grd=grademodel->getGradeAt(grdidx);
-        bool analysed=false;
-        bool full=false;
-        for(const auto& exa:grd.exams()){
-            if(assmnt==exa.exam_name()&&exa.analysed()){
-                analysed=true;
-                full=exa.full_paper();
+        int grdidx = grademodel->getGradeByName(gradename);
+        Return_Grade grd = grademodel->getGradeAt(grdidx);
+        bool analysed = false;
+        bool full = false;
+        bool combinedexam = false;
+        std::vector<School::exam_weight> exams_to_combine = {};
+        for (const auto &exa : grd.exams())
+        {
+            if (assmnt == exa.exam_name() && exa.analysed())
+            {
+                analysed = true;
+                full = exa.full_paper();
+                combinedexam = exa.combined_exam();
+                if (combinedexam)
+                {
+                    for (const auto &exa_el : exa.combinedexams())
+                    {
+                        School::exam_weight ele;
+                        ele.set_exam_name(exa_el.exam_name());
+                        ele.set_weight(exa_el.weight());
+                        exams_to_combine.push_back(ele);
+                    }
+                }
                 break;
             }
         }
-        if(!analysed){
-            QMessageBox::warning(this,"failed","reportcards are not available, assessment analysis still pending!");
+        if (!analysed)
+        {
+            QMessageBox::warning(this, "failed", "reportcards are not available, assessment analysis still pending!");
             reportbtn->setEnabled(true);
             meritlistbtn->setEnabled(true);
             return;
         }
+        if (combinedexam)
+        {
+            for (auto &ele_exa : exams_to_combine)
+            {
+                for (const auto &item : grd.exams())
+                {
+                    if (ele_exa.exam_name() == item.exam_name())
+                    {
+                        ele_exa.set_full_paper(item.full_paper());
+                        break;
+                    }
+                }
+            }
+        }
+        TermDates t_dated = {};
+        auto term_dates = QMessageBox::question(this, "Term Dates", "Would you like to include the term dates in the report?",
+                                                QMessageBox::Yes | QMessageBox::No);
+        if (term_dates == QMessageBox::Yes)
+        {
+            t_dated.closing_date = QInputDialog::getText(this, "Closing Date", "Enter the closing date for the term (e.g. 30th March 2024):",
+                                                         QLineEdit::Normal, "");
+            t_dated.start_date = QInputDialog::getText(this, "Start Date", "Enter the opening date for the term (e.g. 6th Jan 2024):",
+                                                       QLineEdit::Normal, "");
+            t_dated.include_dates=true;
+        }
+            auto rank=QMessageBox::question(this,"Rankings","Would you like to include ranking in the report?",
+                QMessageBox::Yes|QMessageBox::No);
+            if(rank==QMessageBox::Yes){
+                t_dated.show_rank=true;
+            }
 
-        QProgressDialog *progress =new QProgressDialog("Generating reports...", QString(), 0, 0, this);
-                progress->setWindowTitle("Please wait");
-                progress->setWindowModality(Qt::ApplicationModal);
-                progress->setCancelButton(nullptr);
-                progress->setMinimumDuration(0);
-                progress->show();
+            QProgressDialog *progress = new QProgressDialog("Generating reports...", QString(), 0, 0, this);
+            progress->setWindowTitle("Please wait");
+            progress->setWindowModality(Qt::ApplicationModal);
+            progress->setCancelButton(nullptr);
+            progress->setMinimumDuration(0);
+            progress->show();
 
-        LoadStudentsScores(grd.name(),assmnt,studentmodel,full,[=,this](bool success){
+            LoadStudentsScores(grd.name(), assmnt, studentmodel, full, [=, this](bool success)
+                               {
             if(!success){
                 progress->close();
                 progress->deleteLater();
@@ -3534,17 +3919,17 @@ void SchoolApp::builddownloadpage()
             int count=0;
             for(int i=0;i<total;++i){
                 const Studentmerit& student=studentmodel->getStudentAt(i);
-                Generate_StudentReport(student,updatedgrd,assmnt);
+                Generate_StudentReport(student,updatedgrd,assmnt,t_dated);
                 count++;
             }
             progress->close();
             progress->deleteLater();
             QMessageBox::information(this,"complete","download is complete for "+QString::number(count)+" students");
             reportbtn->setEnabled(true);
-            meritlistbtn->setEnabled(true); 
-        }); });
-    connect(backbtn, &QPushButton::clicked, this, [this, gradecombo, examcombo]()
-            {
+            meritlistbtn->setEnabled(true); }, exams_to_combine);
+        });
+        connect(backbtn, &QPushButton::clicked, this, [this, gradecombo, examcombo]()
+                {
         gradecombo->clear();
         examcombo->clear();examcombo->addItem("--select--");
         stack->setCurrentWidget(exampage); });
@@ -3552,46 +3937,46 @@ void SchoolApp::builddownloadpage()
 
 void SchoolApp::buildmanageexampage()
 {
-    manageexampage = new QWidget(this);
-    manageexampage->setStyleSheet(setpagestyle());
-    if (grademodel->rowCount() == 0)
-        LoadGrades();
-    if (grademodel->rowCount() == 0)
-    {
-        QMessageBox::information(this, "grades", "No grades found!");
-        return;
-    }
-    auto *title = new QPlainTextEdit("Analyse the Assessment for various grades here:", manageexampage);
-    title->setMaximumHeight(60);
-    title->setReadOnly(true);
-    mangeexamlayout = new QVBoxLayout(manageexampage);
-    mangeexamlayout->addWidget(title);
-    mangeexamlayout->setSpacing(10);
-    // Add or Remove existing Exam from a grade
-    QString examinfo = "Add or Remove Assessment from a grade by selecting the grade and exam and clicking the appropriate button. ";
-    auto *add_removeexamlabel = new QPlainTextEdit(examinfo, manageexampage);
-    add_removeexamlabel->setReadOnly(true);
-    add_removeexamlabel->setMaximumHeight(80);
+        manageexampage = new QWidget(this);
+        manageexampage->setStyleSheet(setpagestyle());
+        if (grademodel->rowCount() == 0)
+            LoadGrades();
+        if (grademodel->rowCount() == 0)
+        {
+            QMessageBox::information(this, "grades", "No grades found!");
+            return;
+        }
+        auto *title = new QPlainTextEdit("Analyse the Assessment for various grades here:", manageexampage);
+        title->setMaximumHeight(60);
+        title->setReadOnly(true);
+        mangeexamlayout = new QVBoxLayout(manageexampage);
+        mangeexamlayout->addWidget(title);
+        mangeexamlayout->setSpacing(10);
+        // Add or Remove existing Exam from a grade
+        QString examinfo = "Add or Remove Assessment from a grade by selecting the grade and exam and clicking the appropriate button. ";
+        auto *add_removeexamlabel = new QPlainTextEdit(examinfo, manageexampage);
+        add_removeexamlabel->setReadOnly(true);
+        add_removeexamlabel->setMaximumHeight(80);
 
-    auto *addexambtn = new QPushButton("Add");
+        auto *addexambtn = new QPushButton("Add");
 
-    auto *addexamlabel = new QLabel("Select grade:");
-    QComboBox *addexamgradecombo = new QComboBox();
-    addexamgradecombo->setModel(grademodel);
-    auto *selectexamlabel = new QLabel("Select Assessment:");
-    QComboBox *addexamcombo = new QComboBox();
-    addexamcombo->addItem("--select--");
-    addexamcombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    auto *addexamhbox = new QHBoxLayout();
-    addexamhbox->addWidget(addexamlabel);
-    addexamhbox->addWidget(addexamgradecombo);
-    addexamhbox->addWidget(selectexamlabel);
-    addexamhbox->addWidget(addexamcombo);
-    addexamhbox->addWidget(addexambtn);
-    addexamhbox->addStretch();
+        auto *addexamlabel = new QLabel("Select grade:");
+        QComboBox *addexamgradecombo = new QComboBox();
+        addexamgradecombo->setModel(grademodel);
+        auto *selectexamlabel = new QLabel("Select Assessment:");
+        QComboBox *addexamcombo = new QComboBox();
+        addexamcombo->addItem("--select--");
+        addexamcombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        auto *addexamhbox = new QHBoxLayout();
+        addexamhbox->addWidget(addexamlabel);
+        addexamhbox->addWidget(addexamgradecombo);
+        addexamhbox->addWidget(selectexamlabel);
+        addexamhbox->addWidget(addexamcombo);
+        addexamhbox->addWidget(addexambtn);
+        addexamhbox->addStretch();
 
-    connect(addexambtn, &QPushButton::clicked, this, [=, this]()
-            {
+        connect(addexambtn, &QPushButton::clicked, this, [=, this]()
+                {
        //disable buttons to prevent multiple clicks while processing
         addexambtn->setEnabled(false);
 
@@ -3658,11 +4043,10 @@ void SchoolApp::buildmanageexampage()
                     addexambtn->setEnabled(true);
                 },Qt::QueuedConnection);
             }
-        }); 
-    });
- 
-    connect(addexamgradecombo,QOverload<int>::of(&QComboBox::currentIndexChanged), this, [=, this]()
-            {
+        }); });
+
+        connect(addexamgradecombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [=, this]()
+                {
             addexamcombo->clear();
             addexamcombo->addItem("--select--");
             int index=addexamgradecombo->currentIndex();
@@ -3680,21 +4064,20 @@ void SchoolApp::buildmanageexampage()
                     continue;
                 }
                 addexamcombo->addItem(QString::fromStdString(exam.exam_name()));
-            } 
-        });
+            } });
 
-    QString info = "To pull back the analysed assessment, select the grade and exam and click the pull back button. This will allow you to edit the scores and re-analyze.";
-    auto *pullback_label = new QPlainTextEdit(info, manageexampage);
-    pullback_label->setReadOnly(true);
+        QString info = "To pull back the analysed assessment, select the grade and exam and click the pull back button. This will allow you to edit the scores and re-analyze.";
+        auto *pullback_label = new QPlainTextEdit(info, manageexampage);
+        pullback_label->setReadOnly(true);
 
-    QPushButton *pullbtn = new QPushButton("pull back");
-    QLabel *s_grdlabel = new QLabel("Select grade:");
-    QComboBox *grdcombo = new QComboBox();
-    grdcombo->setModel(grademodel);
-    QLabel *s_exmlabel = new QLabel("Select exam:");
-    QComboBox *exmcombo = new QComboBox();
-    connect(grdcombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, grdcombo, exmcombo]()
-            {
+        QPushButton *pullbtn = new QPushButton("pull back");
+        QLabel *s_grdlabel = new QLabel("Select grade:");
+        QComboBox *grdcombo = new QComboBox();
+        grdcombo->setModel(grademodel);
+        QLabel *s_exmlabel = new QLabel("Select exam:");
+        QComboBox *exmcombo = new QComboBox();
+        connect(grdcombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, grdcombo, exmcombo]()
+                {
         exmcombo->clear();
         int index=grdcombo->currentIndex();
         if(index<0)return;
@@ -3704,14 +4087,14 @@ void SchoolApp::buildmanageexampage()
                 exmcombo->addItem(QString::fromStdString(exam.exam_name()));
             }
         } });
-    auto *gridbox = new QGridLayout();
-    gridbox->addWidget(s_grdlabel, 0, 0);
-    gridbox->addWidget(grdcombo, 0, 1);
-    gridbox->addWidget(s_exmlabel, 1, 0);
-    gridbox->addWidget(exmcombo, 1, 1);
-    gridbox->addWidget(pullbtn, 2, 0, 1, 2, Qt::AlignCenter);
-    connect(pullbtn, &QPushButton::clicked, this, [this, grdcombo, exmcombo]()
-            {
+        auto *gridbox = new QGridLayout();
+        gridbox->addWidget(s_grdlabel, 0, 0);
+        gridbox->addWidget(grdcombo, 0, 1);
+        gridbox->addWidget(s_exmlabel, 1, 0);
+        gridbox->addWidget(exmcombo, 1, 1);
+        gridbox->addWidget(pullbtn, 2, 0, 1, 2, Qt::AlignCenter);
+        connect(pullbtn, &QPushButton::clicked, this, [this, grdcombo, exmcombo]()
+                {
         QString grade=grdcombo->currentText().trimmed();
         QString exam=exmcombo->currentText().trimmed();
         grdcombo->setCurrentIndex(-1);
@@ -3762,60 +4145,59 @@ void SchoolApp::buildmanageexampage()
         });
         watcher->setFuture(future); });
 
-    examlayouttracker.clear();
-    for (int i = 0; i < grademodel->rowCount(); ++i)
-    {
-        const Return_Grade &grade = grademodel->getGradeAt(i);
-        for (const auto &exam_item : grade.exams())
-        {
-            if (exam_item.analysed())
-                continue;
-            setAssessmentAnalysis(grade.name(), exam_item.exam_name());
-        }
-    }
-
-    mangeexamlayout->addWidget(add_removeexamlabel);
-    mangeexamlayout->addLayout(addexamhbox);
-
-    pullback_label->setMaximumHeight(80);
-    mangeexamlayout->addWidget(pullback_label);
-    mangeexamlayout->addLayout(gridbox);
-    QPushButton *backbtn = new QPushButton("back", manageexampage);
-    mangeexamlayout->addWidget(backbtn);
-    mangeexamlayout->addStretch();
-    connect(backbtn, &QPushButton::clicked, this, [this]()
-            {
-        stack->setCurrentWidget(exampage);
         examlayouttracker.clear();
-    });
+        for (int i = 0; i < grademodel->rowCount(); ++i)
+        {
+            const Return_Grade &grade = grademodel->getGradeAt(i);
+            for (const auto &exam_item : grade.exams())
+            {
+                if (exam_item.analysed())
+                    continue;
+                setAssessmentAnalysis(grade.name(), exam_item.exam_name());
+            }
+        }
+
+        mangeexamlayout->addWidget(add_removeexamlabel);
+        mangeexamlayout->addLayout(addexamhbox);
+
+        pullback_label->setMaximumHeight(80);
+        mangeexamlayout->addWidget(pullback_label);
+        mangeexamlayout->addLayout(gridbox);
+        QPushButton *backbtn = new QPushButton("back", manageexampage);
+        mangeexamlayout->addWidget(backbtn);
+        mangeexamlayout->addStretch();
+        connect(backbtn, &QPushButton::clicked, this, [this]()
+                {
+        stack->setCurrentWidget(exampage);
+        examlayouttracker.clear(); });
 }
 void SchoolApp::setAssessmentAnalysis(const std::string &grade, const std::string &exam)
 {
-    QString labelText = QString::fromStdString(grade) + " " + QString::fromStdString(exam);
+        QString labelText = QString::fromStdString(grade) + " " + QString::fromStdString(exam);
 
-    QPushButton *analyzebtn = new QPushButton("analyze", manageexampage);
-    analyzebtn->setObjectName("analyzebtn");
-    if (!isStatusActive())
-    {
-        analyzebtn->setEnabled(false);
-    }
+        QPushButton *analyzebtn = new QPushButton("analyze", manageexampage);
+        analyzebtn->setObjectName("analyzebtn");
+        if (!isStatusActive())
+        {
+            analyzebtn->setEnabled(false);
+        }
 
-    QLabel *grade_exam = new QLabel(manageexampage);
-    grade_exam->setText(labelText);
+        QLabel *grade_exam = new QLabel(manageexampage);
+        grade_exam->setText(labelText);
 
-    QHBoxLayout *hexamlayout = new QHBoxLayout();
-    hexamlayout->setSpacing(10);
-    hexamlayout->addWidget(grade_exam);
-    hexamlayout->addWidget(analyzebtn);
-    hexamlayout->addStretch();
+        QHBoxLayout *hexamlayout = new QHBoxLayout();
+        hexamlayout->setSpacing(10);
+        hexamlayout->addWidget(grade_exam);
+        hexamlayout->addWidget(analyzebtn);
+        hexamlayout->addStretch();
 
-    examlayouttracker.push_back(hexamlayout);
-    mangeexamlayout->addLayout(hexamlayout);
+        examlayouttracker.push_back(hexamlayout);
+        mangeexamlayout->addLayout(hexamlayout);
 
-    QPointer<QPushButton> safeBtn = analyzebtn;
+        QPointer<QPushButton> safeBtn = analyzebtn;
 
-    connect(analyzebtn, &QPushButton::clicked, this, [this, grade, exam, safeBtn]()
-            {
+        connect(analyzebtn, &QPushButton::clicked, this, [this, grade, exam, safeBtn]()
+                {
                 if(!isStatusActive()){
                     QMessageBox::warning(this,"status inactive","subscription status expired, make payment to continue with analysis");
                     return;
@@ -3828,6 +4210,46 @@ void SchoolApp::setAssessmentAnalysis(const std::string &grade, const std::strin
                    safeBtn->setText("Checking...");
                 }
             });
+            //Analyze the Combined Exams
+            int index=grademodel->getGradeByName(grade);
+            const auto& c_grade=grademodel->getGradeAt(index);
+            bool combined=false;
+            std::vector<std::string>examlist={};
+            for(const auto& item:c_grade.exams()){
+                if(item.exam_name()==exam){
+                    combined=item.combined_exam();
+                    if(item.combined_exam()){
+                        for(const auto& ele:item.combinedexams()){
+                            examlist.push_back(ele.exam_name());
+                        }
+                        
+                    }
+                    break;
+                }
+            }
+            if(combined){
+            bool not_analysed=false;
+            std::string ass_name="";
+            for(const auto& ele:examlist){
+                for(const auto& it:c_grade.exams()){
+                    if(it.exam_name()==ele){
+                        not_analysed=it.analysed();
+                        ass_name=ele;
+                        if(it.analysed())
+                        break;
+                    }
+                }         
+            }
+            if(!not_analysed){
+                QTimer::singleShot(0,safeBtn,[this,ass_name=QString::fromStdString(ass_name),safeBtn](){
+                    QString text=ass_name+" has not been analysed. Analyse it to proceed!";
+                    QMessageBox::warning(this,"Not Analysed",text);
+                    safeBtn->setEnabled(true);
+                    safeBtn->setText("analyze");
+                });
+                return;
+            }
+        }else{
             bool loaded=isallsubjectsLoaded(grade, exam);
             if(!loaded){
                 QTimer::singleShot(0, safeBtn, [safeBtn]() {
@@ -3838,6 +4260,7 @@ void SchoolApp::setAssessmentAnalysis(const std::string &grade, const std::strin
             });
                return;
             }
+        }
             try{
             std::string user="Name: "+currentUser.teachername.toStdString()+" code:"+std::to_string(currentUser.teachercode);
                 std::string s_id=currentUser.school_id.toStdString();
@@ -3892,58 +4315,58 @@ void SchoolApp::setAssessmentAnalysis(const std::string &grade, const std::strin
 
 LearnersListperGrade SchoolApp::GetSubjectLearners(int code, const std::string &subj, const std::string &grade, const std::string &exam, bool full_paper, int pp)
 {
-    LearnersListperGrade students{};
-    try
-    {
-        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
-        std::string s_id = currentUser.school_id.toStdString();
-        students = client.LearnersListforSubject(code, subj, grade, exam, s_id, user, full_paper, pp);
-    }
-    catch (const std::runtime_error &e)
-    {
-        QString msg = QString::fromStdString(e.what());
-        if (msg.contains("Connection timed out") || msg.contains("failed to connect"))
+        LearnersListperGrade students{};
+        try
         {
-            QMessageBox::critical(this, "runtime error", QString::fromStdString(e.what()));
+            std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+            std::string s_id = currentUser.school_id.toStdString();
+            students = client.LearnersListforSubject(code, subj, grade, exam, s_id, user, full_paper, pp);
         }
-        else if (msg.contains("No suitable servers found"))
+        catch (const std::runtime_error &e)
         {
-            QMessageBox::critical(this, "runtime error", "Server is currently unavailable, please try again later");
+            QString msg = QString::fromStdString(e.what());
+            if (msg.contains("Connection timed out") || msg.contains("failed to connect"))
+            {
+                QMessageBox::critical(this, "runtime error", QString::fromStdString(e.what()));
+            }
+            else if (msg.contains("No suitable servers found"))
+            {
+                QMessageBox::critical(this, "runtime error", "Server is currently unavailable, please try again later");
+            }
+            else
+            {
+                QMessageBox::critical(this, "runtime error", msg);
+            }
         }
-        else
+        catch (const std::exception &e)
         {
-            QMessageBox::critical(this, "runtime error", msg);
+            auto msg = QString::fromStdString(std::string(e.what()));
+            QMessageBox::critical(this, "internal error", msg);
         }
-    }
-    catch (const std::exception &e)
-    {
-        auto msg = QString::fromStdString(std::string(e.what()));
-        QMessageBox::critical(this, "internal error", msg);
-    }
-    catch (...)
-    {
-        QMessageBox::critical(this, "Error", "Unexpected error occured!");
-    }
-    return students;
+        catch (...)
+        {
+            QMessageBox::critical(this, "Error", "Unexpected error occured!");
+        }
+        return students;
 }
 
 void SchoolApp::EnterMarks(const LearnersListperGrade &learners, const std::string &gradein, const std::string &subject, const std::string &exam,
                            int pp, bool full)
 {
-    clearlayout(enterscorelayout);
-    inputscore_tracker.clear();
-    auto subname = QString::fromStdString(subject);
-    QLabel *examsublabel = new QLabel("Enter " + subname + "'s scores for:" + QString::fromStdString(exam));
-    enterscorelayout->addWidget(examsublabel);
-    examsublabel->setMaximumHeight(40);
-    std::vector<School::studentforteacher> all_students;
-    all_students.reserve(learners.students_size());
-    for (const auto &st : learners.students())
-    {
-        all_students.push_back(st);
-    }
-    std::sort(all_students.begin(), all_students.end(), [](const auto &a, const auto &b)
-              {
+        clearlayout(enterscorelayout);
+        inputscore_tracker.clear();
+        auto subname = QString::fromStdString(subject);
+        QLabel *examsublabel = new QLabel("Enter " + subname + "'s scores for:" + QString::fromStdString(exam));
+        enterscorelayout->addWidget(examsublabel);
+        examsublabel->setMaximumHeight(40);
+        std::vector<School::studentforteacher> all_students;
+        all_students.reserve(learners.students_size());
+        for (const auto &st : learners.students())
+        {
+            all_students.push_back(st);
+        }
+        std::sort(all_students.begin(), all_students.end(), [](const auto &a, const auto &b)
+                  {
         std::string upi_a;
         std::string upi_b;
         for(const auto&ch:a.upi()){
@@ -3956,319 +4379,380 @@ void SchoolApp::EnterMarks(const LearnersListperGrade &learners, const std::stri
         long long num_b=upi_b.empty()? 0:std::stoll(upi_b);
         return num_a<num_b; });
 
-    auto *maxscore = new QLabel("Input the maximum score for this Assessment: ");
-    QLineEdit *inputmaxscore = new QLineEdit();
-    inputmaxscore->setValidator(new QIntValidator(1, 500));
-    inputmaxscore->setMaximumWidth(50);
-    auto *hmaxbox = new QHBoxLayout();
-    hmaxbox->addWidget(maxscore);
-    hmaxbox->addWidget(inputmaxscore);
-    hmaxbox->addStretch();
-    enterscorelayout->addLayout(hmaxbox);
+        auto *maxscore = new QLabel("Input the maximum score for this Assessment: ");
+        QLineEdit *inputmaxscore = new QLineEdit();
+        inputmaxscore->setValidator(new QIntValidator(1, 500));
+        inputmaxscore->setMaximumWidth(50);
+        auto *hmaxbox = new QHBoxLayout();
+        hmaxbox->addWidget(maxscore);
+        hmaxbox->addWidget(inputmaxscore);
+        hmaxbox->addStretch();
+        enterscorelayout->addLayout(hmaxbox);
 
-    QPushButton *save = new QPushButton("save");
-    QPushButton *exit = new QPushButton("exit");
-    auto *hlayout = new QHBoxLayout();
+        QPushButton *save = new QPushButton("save");
+        QPushButton *exit = new QPushButton("exit");
+        auto *hlayout = new QHBoxLayout();
 
-    hlayout->addWidget(save);
-    hlayout->addWidget(exit);
-    auto *header = new QHBoxLayout();
-    header->addWidget(new QLabel("UPI NO:"));
-    header->addWidget(new QLabel("LEARNER'S NAME"));
-    header->addWidget(new QLabel("MARKS"));
-    header->addStretch();
+        hlayout->addWidget(save);
+        hlayout->addWidget(exit);
+        auto *header = new QHBoxLayout();
+        header->addWidget(new QLabel("UPI NO:"));
+        header->addWidget(new QLabel("LEARNER'S NAME"));
+        header->addWidget(new QLabel("MARKS"));
+        header->addStretch();
 
-    enterscorelayout->addLayout(header);
-    enterscorelayout->addStretch();
+        enterscorelayout->addLayout(header);
+        // enterscorelayout->addStretch();
 
-    for (const auto &st : all_students)
-    {
-        if (st.score() >= 0)
-            continue;
+        for (const auto &st : all_students)
+        {
+            if (st.score() >= 0)
+                continue;
 
-        QLabel *upilabel = new QLabel(QString::fromStdString(st.upi()));
-        upilabel->setMaximumWidth(40);
-        QLabel *namelabel = new QLabel(QString::fromStdString(st.student_name()));
-        namelabel->setMaximumWidth(200);
-        QLineEdit *score = new QLineEdit();
+            QLabel *upilabel = new QLabel(QString::fromStdString(st.upi()));
+            upilabel->setMaximumWidth(110);
+            QLabel *namelabel = new QLabel(QString::fromStdString(st.student_name()));
+            namelabel->setMaximumWidth(200);
+            QLineEdit *score = new QLineEdit();
 
-        QDoubleValidator *validate = new QDoubleValidator(0, 100, 1);
-        validate->setNotation(QDoubleValidator::StandardNotation);
-        score->setValidator(validate);
-        score->setMaximumWidth(80);
-        score->setPlaceholderText("Enter marks");
-        score->setAlignment(Qt::AlignCenter);
+            QDoubleValidator *validate = new QDoubleValidator(0, 100, 1);
+            validate->setNotation(QDoubleValidator::StandardNotation);
+            score->setValidator(validate);
+            score->setMaximumWidth(80);
+            score->setPlaceholderText("Enter marks");
+            score->setAlignment(Qt::AlignCenter);
 
-        connect(score, &QLineEdit::editingFinished, this, [score]()
-                {
+            connect(score, &QLineEdit::editingFinished, this, [this, score, inputmaxscore]()
+                    {
+                    auto outoftext=inputmaxscore->text().trimmed();
+                    if(outoftext.isEmpty()){
+                        QMessageBox::warning(this,"Empty field","Please input the maximum score value first!");
+                        return;
+                    }
+                    int outof=outoftext.toInt();
+                    if(outof<=0){
+                        QMessageBox::warning(this,"Invalid value","The maximum score value must be greater than zero!");
+                        return;
+                    }
             bool ok;
             double value=score->text().toDouble(&ok);
             if(ok){
+                if(value>outof){
+                    QMessageBox::warning(this,"Invalid score","The entered score exceeds the maximum score value!");
+                    score->clear();
+                    score->setFocus();
+                    return;
+                }
                 score->setText(QString::number(value,'f',1));
             } });
-        QHBoxLayout *hboxscore = new QHBoxLayout();
-        hboxscore->addWidget(upilabel);
-        hboxscore->addWidget(namelabel);
-        hboxscore->addWidget(score);
-        //hboxscore->addStretch();
+            QHBoxLayout *hboxscore = new QHBoxLayout();
+            hboxscore->addWidget(upilabel);
+            hboxscore->addWidget(namelabel);
+            hboxscore->addWidget(score);
+            // hboxscore->addStretch();
 
-        inputscore_tracker.emplace(st.upi(), ScoreRow{hboxscore, namelabel, score, upilabel});
-        enterscorelayout->addLayout(hboxscore);
-    }
-    enterscorelayout->addLayout(hlayout);
-    enterscorelayout->addStretch();
-    connect(save, &QPushButton::clicked, this, [this,exit,save,exam, gradein, inputmaxscore, subject, full, pp]()
-            {
+            inputscore_tracker.emplace(st.upi(), ScoreRow{hboxscore, namelabel, score, upilabel});
+            enterscorelayout->addLayout(hboxscore);
+        }
+        enterscorelayout->addLayout(hlayout);
+        enterscorelayout->addStretch();
+        connect(save, &QPushButton::clicked, this, [this, exit, save, exam, gradein, inputmaxscore, subject, full, pp]()
+                {
                 exit->setEnabled(false);
                 save->setEnabled(false);
                 int high_score = inputmaxscore->text().trimmed().toInt();
                 if (high_score <= 0)
                 {
                     QMessageBox::warning(this, "Empty field", "Please key in the maximum score value.");
+                    exit->setEnabled(true);
+                    save->setEnabled(true);
                     return;
                 }
-                setloadedSubject(gradein, exam, subject, full, pp);
+                
                 saving_scores(exam, subject, high_score, pp, full,[=,this](bool saved){
                     if(saved){
+                        setloadedSubject(gradein, exam, subject, full, pp);
                         save->setEnabled(true);
-                        exit->setEnabled(true);}
-                });
-                inputscore_tracker.clear(); });
-    connect(exit, &QPushButton::clicked, this, [this,exit,save]()
-            {
+                        exit->setEnabled(true);
+                    }else{
+                        save->setEnabled(true);
+                        exit->setEnabled(true);
+                    }
+                }); });
+        connect(exit, &QPushButton::clicked, this, [this, exit, save]()
+                {
        if(!inputscore_tracker.empty()) inputscore_tracker.clear();
         clearlayout(enterscorelayout);
         stack->setCurrentWidget(mygradepage); });
 }
 void SchoolApp::saving_scores(const std::string &exam, const std::string &subject, int max, int paper_number, bool full,
-                std::function<void(bool)> callback)
+                              std::function<void(bool)> callback)
 {
-    if (inputscore_tracker.empty())
-    {
-        QMessageBox::warning(this, "Empty field", "No marks were entered!");
-        return;
-    }
-    std::vector<add_subject_score> scoreTosave;
-    std::vector<std::string> savedupis;
-    if (full)
-    {
-        for (const auto &[supi, row] : inputscore_tracker)
+        if (inputscore_tracker.empty())
         {
-            QString text = row.score->text().trimmed();
-            if (text.isEmpty())
-                continue;
-            double input = text.toDouble();
-            // double percent=(input/max)*100;
-            int result = static_cast<int>(std::round(input));
-
-            add_subject_score learner_marks;
-            learner_marks.set_upi(supi);
-            learner_marks.set_exam_name(exam);
-            learner_marks.set_subject(subject);
-            learner_marks.set_full_paper(full);
-            School::paper_score *pps = learner_marks.mutable_scores();
-            pps->set_score(result);
-            pps->set_pp(paper_number);
-
-            scoreTosave.push_back(learner_marks);
-            savedupis.push_back(supi);
+            QMessageBox::warning(this, "Empty field", "No marks were entered!");
+            callback(false);
+            return;
         }
-    }
-    else
-    {
-        for (const auto &[supi, row] : inputscore_tracker)
+        Add_bulk_ScoreRequest ScoresTosave;
+        std::vector<std::string> savedupis;
+        if (full)
         {
-            QString text = row.score->text().trimmed();
-            if (text.isEmpty())
-                continue;
-            double input = text.toDouble();
-            double percent = (input / max) * 100;
-
-            int result = static_cast<int>(std::round(percent));
-
-            add_subject_score learner_marks;
-            learner_marks.set_upi(supi);
-            learner_marks.set_exam_name(exam);
-            learner_marks.set_subject(subject);
-            learner_marks.set_full_paper(full);
-            School::paper_score *pps = learner_marks.mutable_scores();
-            pps->set_score(result);
-            pps->set_pp(paper_number);
-
-            scoreTosave.push_back(learner_marks);
-            savedupis.push_back(supi);
-        }
-    }
-
-    if (scoreTosave.empty())
-    {
-        QMessageBox::warning(this, "Empty", "No marks were entered!");
-        return;
-    }
-    QFuture<bool> future = QtConcurrent::run([this,scores = std::move(scoreTosave), max]()
-                                             {
-        std::string s_id=currentUser.school_id.toStdString();
-        std::string user="Name: "+currentUser.teachername.toStdString()+" code:"+std::to_string(currentUser.teachercode);
-        for(const auto&learner:scores){
-
-            if(!client.AddStudentScore(learner,s_id,user,max)) 
-            return false;
-        }
-        return true; });
-    QFutureWatcher<bool> *watcher = new QFutureWatcher<bool>();
-    QPointer<QFutureWatcher<bool>> safewatcher(watcher);
-    connect(watcher, &QFutureWatcher<bool>::finished, this, [this, callback, safewatcher, savedupis]()
+            for (const auto &[supi, row] : inputscore_tracker)
             {
-        if(!safewatcher)return;
-        try{
-            bool saved=safewatcher->future().result();
-            if(saved){
-                QMessageBox::information(this, "Saved", "All scores have been saved successfully.");
-            }
-            else{
-                QMessageBox::critical(this, "Error", "Failed to save some scores.");
-            }
-            callback(true);
-            for(const auto& upi:savedupis){
-                auto it=inputscore_tracker.find(upi);
-                if(it==inputscore_tracker.end())continue;
+                QString text = row.score->text().trimmed();
+                if (text.isEmpty())
+                    continue;
+                double input = text.toDouble();
+                // double percent=(input/max)*100;
+                int result = static_cast<int>(std::round(input));
 
-                ScoreRow& srow=it->second;
-                enterscorelayout->removeItem(srow.layout);
-                srow.layout->removeWidget(srow.name);
-                srow.layout->removeWidget(srow.upi);
-                srow.layout->removeWidget(srow.score);
+                auto *learner_marks = ScoresTosave.add_mark();
+                learner_marks->set_upi(supi);
+                learner_marks->set_subject(subject);
+                learner_marks->set_score(result);
 
-                delete srow.layout;
-
-                inputscore_tracker.erase(it);   
+                savedupis.push_back(supi);
             }
+            ScoresTosave.set_full_paper(full);
+            ScoresTosave.set_exam_name(exam);
+            ScoresTosave.set_pp_no(paper_number);
+            ScoresTosave.set_out_of(max);
         }
-        catch(const std::runtime_error& e){
-                QString msg=QString::fromStdString(e.what());
+        else
+        {
+            for (const auto &[supi, row] : inputscore_tracker)
+            {
+                QString text = row.score->text().trimmed();
+                if (text.isEmpty())
+                    continue;
+                double input = text.toDouble();
+                double percent = (input / max) * 100;
+
+                int result = static_cast<int>(std::round(percent));
+
+                auto *learner_marks = ScoresTosave.add_mark();
+                learner_marks->set_upi(supi);
+                learner_marks->set_subject(subject);
+                learner_marks->set_score(result);
+
+                savedupis.push_back(supi);
+            }
+            ScoresTosave.set_exam_name(exam);
+            ScoresTosave.set_full_paper(full);
+            ScoresTosave.set_pp_no(paper_number);
+            ScoresTosave.set_out_of(max);
+        }
+
+        if (ScoresTosave.mark_size() == 0)
+        {
+            QMessageBox::warning(this, "Empty", "No marks were entered!");
+            callback(false);
+            return;
+        }
+        ScoresTosave.set_school_id(currentUser.school_id.toStdString());
+        QFuture<void> future = QtConcurrent::run([this, callback, savedupis, scores = std::move(ScoresTosave)]()
+                                                 {
+    try
+        {
+        std::string s_id = currentUser.school_id.toStdString();
+        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+
+        bool all_saved = client.AddStudentScore(scores, s_id, user);
+        QMetaObject::invokeMethod(this, [this,savedupis,callback, all_saved]()
+            {
+                if(all_saved){
+                    int total_saved = savedupis.size();
+                    QString save_msg = QString("All scores for %1 learners have been saved successfully.").arg(total_saved);
+
+                    QMessageBox::information(this,"Saved",save_msg);
+                    //remove the widgets whose scores were saved from the layout
+                    for(const auto& upi:savedupis){
+                        auto it=inputscore_tracker.find(upi);
+                        if(it==inputscore_tracker.end()){
+                            continue;
+                        }
+                        
+                        ScoreRow& srow=it->second;
+                        enterscorelayout->removeItem(it->second.layout);
+                        while(QLayoutItem* item=srow.layout->takeAt(0)){
+                            if(QWidget* w=item->widget()){
+                                w->deleteLater();
+                            }
+                            delete item;
+                        }
+                        srow.layout->deleteLater();
+                        inputscore_tracker.erase(it);
+                    }
+                    enterscorelayout->invalidate();
+                    enterscorelayout->activate();
+
+                }else{
+                    QMessageBox::critical(this,"Error","Failed to save learners' scores.");
+                }
+                callback(all_saved); }, Qt::QueuedConnection);
+                }
+                catch (const std::runtime_error &e)
+                    {
+                    QString msg = QString::fromStdString(e.what());
+                    QMetaObject::invokeMethod(this, [this, callback, msg](){
                 if(msg.contains("Connection timed out") || msg.contains("failed to connect"))
                 {
-                    QMessageBox::critical(this, "Error", QString::fromStdString(e.what()));
+                    QMessageBox::critical(this, "Error", msg);
                 }else if(msg.contains("No suitable servers found"))                {
                     QMessageBox::critical(this, "Error", "Server is currently unavailable, please try again later");
                 }
-                 else{
+                else{
                 QMessageBox::critical(this,"Error",msg);
-            }
-        }
-        catch(const std::exception& e){
-            auto msg=QString::fromStdString(std::string(e.what()));
-            QMessageBox::critical(this,"Error",msg);
-        }
+                }
+                callback(false); }, Qt::QueuedConnection);
+                                                 }
+                                                 catch (const std::exception &e)
+                                                 {
+                                                     auto msg = QString::fromStdString(std::string(e.what()));
+                                                     QMetaObject::invokeMethod(this, [this, callback, msg]()
+                                                                               {
+                QMessageBox::critical(this,"Error",msg);
+                callback(false); }, Qt::QueuedConnection);
+                                                 }
+                                                 catch (...)
+                                                 {
+                                                     QMetaObject::invokeMethod(this, [this, callback]()
+                                                                               {
+                QMessageBox::critical(this,"Error","An unknown error occurred while saving the scores. Please try again.");
+                callback(false); }, Qt::QueuedConnection);
+                                                 } });
+        QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
+        QPointer<QFutureWatcher<void>> safewatcher(watcher);
+        connect(watcher, &QFutureWatcher<void>::finished, this, [this, safewatcher, savedupis]()
+                {
+        if(!safewatcher)return;
         safewatcher->deleteLater(); });
-    watcher->setFuture(future);
+        watcher->setFuture(future);
 }
+
 void SchoolApp::clearlayout(QLayout *layout)
 {
-    if (!layout)
-        return;
-    while (QLayoutItem *item = layout->takeAt(0))
-    {
-        if (QWidget *w = item->widget())
-            delete w;
-        if (auto childlayout = item->layout())
+        if (!layout)
+            return;
+        while (QLayoutItem *item = layout->takeAt(0))
         {
-            clearlayout(childlayout);
+            if (QWidget *w = item->widget())
+                delete w;
+            if (auto childlayout = item->layout())
+            {
+                clearlayout(childlayout);
+            }
+            delete item;
         }
-        delete item;
-    }
 }
 void SchoolApp::EditingMarks(const LearnersListperGrade &all_learners, const std::string &subject, const std::string &exam,
                              int paper_number, bool full)
 {
-    if (!isStatusActive())
-    {
-        QMessageBox::warning(this, "Inactive status", "The subscription status has expired. Make payment to continue using the services");
-        return;
-    }
-    clearlayout(enterscorelayout);
-    inputscore_tracker.clear();
-    std::vector<School::studentforteacher> all_students;
-    all_students.reserve(all_learners.students_size());
-    for (const auto &st : all_learners.students())
-    {
-        all_students.push_back(st);
-    }
-    std::sort(all_students.begin(), all_students.end(), [](const auto &a, const auto &b)
-              { return a.score() > b.score(); });
+        if (!isStatusActive())
+        {
+            QMessageBox::warning(this, "Inactive status", "The subscription status has expired. Make payment to continue using the services");
+            stack->setCurrentWidget(homepage);
+        }
+        clearlayout(enterscorelayout);
+        inputscore_tracker.clear();
+        std::vector<School::studentforteacher> all_students;
+        all_students.reserve(all_learners.students_size());
+        for (const auto &st : all_learners.students())
+        {
+            all_students.push_back(st);
+        }
+        std::sort(all_students.begin(), all_students.end(), [](const auto &a, const auto &b)
+                  { return a.score() > b.score(); });
 
-    auto subname = QString::fromStdString(subject);
-    QLabel *examsublabel = new QLabel("Edit " + subname + "'s scores for:" + QString::fromStdString(exam));
-    enterscorelayout->addWidget(examsublabel);
-    examsublabel->setMaximumHeight(40);
+        auto subname = QString::fromStdString(subject);
+        QLabel *examsublabel = new QLabel("Edit " + subname + "'s scores for:" + QString::fromStdString(exam));
+        enterscorelayout->addWidget(examsublabel);
+        examsublabel->setMaximumHeight(40);
 
-    auto *maxscore = new QLabel("Input the maximum score for this Assessment: ");
-    QLineEdit *inputmaxscore = new QLineEdit();
-    int maxvalue = 100;
-    if (!full)
-        inputmaxscore->setText(QString::number(maxvalue));
-    inputmaxscore->setValidator(new QIntValidator(1, 500));
-    inputmaxscore->setMaximumWidth(50);
-    auto *hmaxbox = new QHBoxLayout();
-    hmaxbox->addWidget(maxscore);
-    hmaxbox->addWidget(inputmaxscore);
-    hmaxbox->addStretch();
-    enterscorelayout->addLayout(hmaxbox);
+        auto *maxscore = new QLabel("Input the maximum score for this Assessment: ");
+        QLineEdit *inputmaxscore = new QLineEdit();
+        int maxvalue = 100;
+        if (!full)
+            inputmaxscore->setText(QString::number(maxvalue));
+        inputmaxscore->setValidator(new QIntValidator(1, 500));
+        inputmaxscore->setMaximumWidth(50);
+        auto *hmaxbox = new QHBoxLayout();
+        hmaxbox->addWidget(maxscore);
+        hmaxbox->addWidget(inputmaxscore);
+        hmaxbox->addStretch();
+        enterscorelayout->addLayout(hmaxbox);
 
-    QPushButton *save = new QPushButton("save changes");
-    QPushButton *exit = new QPushButton("back");
-    auto subj = QString::fromStdString(subject);
-    QLabel *subexamlabel = new QLabel(subj + " scores for: " + QString::fromStdString(exam));
-    enterscorelayout->addWidget(subexamlabel);
-    subexamlabel->setMaximumHeight(40);
-    subexamlabel->setStyleSheet("color: #fefefe; font-weight: bold; background-color: #0e0e0e;");
+        QPushButton *save = new QPushButton("save changes");
+        QPushButton *exit = new QPushButton("back");
+        auto subj = QString::fromStdString(subject);
+        QLabel *subexamlabel = new QLabel(subj + " scores for: " + QString::fromStdString(exam));
+        enterscorelayout->addWidget(subexamlabel);
+        subexamlabel->setMaximumHeight(40);
+        subexamlabel->setStyleSheet("color: #fefefe; font-weight: bold; background-color: #0e0e0e;");
 
-    auto *hlayout = new QHBoxLayout();
-    hlayout->addWidget(save);
-    hlayout->addWidget(exit);
-    auto *header = new QHBoxLayout();
-    header->addWidget(new QLabel("UPI NO:"));
-    header->addWidget(new QLabel("LEARNER'S NAME"));
-    header->addWidget(new QLabel("MARKS"));
-    header->addStretch();
-    enterscorelayout->addLayout(header);
+        auto *hlayout = new QHBoxLayout();
+        hlayout->addWidget(save);
+        hlayout->addWidget(exit);
+        auto *header = new QHBoxLayout();
+        header->addWidget(new QLabel("UPI NO:"));
+        header->addWidget(new QLabel("LEARNER'S NAME"));
+        header->addWidget(new QLabel("MARKS"));
+        header->addStretch();
+        enterscorelayout->addLayout(header);
 
-    for (const auto &st : all_students)
-    {
-        if (st.score() < 0)
-            continue;
+        for (const auto &st : all_students)
+        {
+            if (st.score() < 0)
+                continue;
 
-        QLabel *upilabel = new QLabel(QString::fromStdString(st.upi()));
-        upilabel->setMaximumWidth(40);
-        QLabel *namelabel = new QLabel(QString::fromStdString(st.student_name()));
-        namelabel->setMaximumWidth(200);
+            QLabel *upilabel = new QLabel(QString::fromStdString(st.upi()));
+            upilabel->setMaximumWidth(110);
+            QLabel *namelabel = new QLabel(QString::fromStdString(st.student_name()));
+            namelabel->setMaximumWidth(200);
 
-        QLineEdit *score = new QLineEdit();
-        score->setMaximumWidth(60);
-        score->setText(QString::number(st.score()));
-        QDoubleValidator *validate = new QDoubleValidator(0, 100, 1);
-        validate->setNotation(QDoubleValidator::StandardNotation);
-        score->setValidator(validate);
+            QLineEdit *score = new QLineEdit();
+            score->setMaximumWidth(60);
+            score->setText(QString::number(st.score()));
+            QDoubleValidator *validate = new QDoubleValidator(0, 100, 1);
+            validate->setNotation(QDoubleValidator::StandardNotation);
+            score->setValidator(validate);
 
-        connect(score, &QLineEdit::editingFinished, this, [score]()
-                {
+            connect(score, &QLineEdit::editingFinished, this, [this, score, inputmaxscore]()
+                    {
+                auto outoftext=inputmaxscore->text().trimmed();
+                if(outoftext.isEmpty()){
+                    QMessageBox::warning(this,"Empty field","Please input the maximum score value first!");
+                    return;
+                }
+                int outof=outoftext.toInt();
+                if(outof<=0){
+                    QMessageBox::warning(this,"Invalid value","The maximum score value must be greater than zero!");
+                    return;
+                }
             bool ok;
             double value=score->text().toDouble(&ok);
             if(ok){
+                if(value>outof){
+                    QMessageBox::warning(this,"Invalid score","The entered score exceeds the maximum score value!");
+                    score->clear();
+                    score->setFocus();
+                    return;
+                }
                 score->setText(QString::number(value,'f',1));
             } });
 
-        QHBoxLayout *scorerow = new QHBoxLayout();
-        scorerow->addWidget(upilabel);
-        scorerow->addWidget(namelabel);
-        scorerow->addWidget(score);
-        scorerow->addStretch();
-        inputscore_tracker.emplace(st.upi(), ScoreRow{scorerow, namelabel, score, upilabel});
-        enterscorelayout->addLayout(scorerow);
-    }
-    enterscorelayout->addLayout(hlayout);
-    connect(save, &QPushButton::clicked, this, [this, save,exit,exam, subject, inputmaxscore, paper_number, full]()
-            {
+            QHBoxLayout *scorerow = new QHBoxLayout();
+            scorerow->addWidget(upilabel);
+            scorerow->addWidget(namelabel);
+            scorerow->addWidget(score);
+            scorerow->addStretch();
+            inputscore_tracker.emplace(st.upi(), ScoreRow{scorerow, namelabel, score, upilabel});
+            enterscorelayout->addLayout(scorerow);
+        }
+        enterscorelayout->addLayout(hlayout);
+        connect(save, &QPushButton::clicked, this, [this, save, exit, exam, subject, inputmaxscore, paper_number, full]()
+                {
         int max=inputmaxscore->text().trimmed().toInt();
         if(max<=0){
             QMessageBox::warning(this,"empty field","Please, enter the maximum score for the paper.");
@@ -4280,124 +4764,160 @@ void SchoolApp::EditingMarks(const LearnersListperGrade &all_learners, const std
             if(finished){
                 save->setEnabled(true);
                 exit->setEnabled(true);
+            }else{
+                save->setEnabled(true);
+                exit->setEnabled(true);
             }
-        }); 
-    });
-    connect(exit, &QPushButton::clicked, this, [this]()
-            {
+        }); });
+        connect(exit, &QPushButton::clicked, this, [this]()
+                {
        if(!inputscore_tracker.empty()) inputscore_tracker.clear();
         clearlayout(enterscorelayout);
         stack->setCurrentWidget(mygradepage); });
 }
 void SchoolApp::onExamClicked()
 {
-    stack->setCurrentWidget(exampage);
+        stack->setCurrentWidget(exampage);
 }
 void SchoolApp::onCreateExamClicked()
 {
-    if (!isAdmin())
-        return;
-    stack->setCurrentWidget(createexampage);
+        if (!isAdmin())
+            return;
+        stack->setCurrentWidget(createexampage);
 }
 void SchoolApp::onMyGradesClicked()
 {
-    stack->setCurrentWidget(mygradepage);
+        stack->setCurrentWidget(mygradepage);
 }
 void SchoolApp::onManageExamClicked()
 {
-    if (!isAdmin())
-        return;
-    stack->setCurrentWidget(manageexampage);
+        if (!isAdmin())
+            return;
+        stack->setCurrentWidget(manageexampage);
 }
 void SchoolApp::LoadExams()
 {
-    try
-    {
-        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
-        std::string s_id = currentUser.school_id.toStdString();
-        ExamList examlist = client.GetExams(s_id, user);
-        std::vector<Exam> exams;
-        for (const auto &exam : examlist.exams())
+        try
         {
-            exams.push_back(exam);
+            std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+            std::string s_id = currentUser.school_id.toStdString();
+            ExamList examlist = client.GetExams(s_id, user);
+            std::vector<Exam> exams;
+            for (const auto &exam : examlist.exams())
+            {
+                exams.push_back(exam);
+            }
+            exammodel->clear();
+            exammodel->setExams(exams);
         }
-        exammodel->clear();
-        exammodel->setExams(exams);
-    }
-    catch (const std::runtime_error &e)
-    {
-        auto msg = QString::fromStdString(e.what());
-        if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+        catch (const std::runtime_error &e)
         {
-            QMessageBox::critical(this, "Error", "Failed to connect. Please check your internet connection and try again.");
+            auto msg = QString::fromStdString(e.what());
+            if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+            {
+                QMessageBox::critical(this, "Error", "Failed to connect. Please check your internet connection and try again.");
+            }
+            else if (msg.contains("No suitable servers found"))
+            {
+                QMessageBox::critical(this, "Error", "Server is currently unavailable, please try again later");
+            }
+            else
+            {
+                QMessageBox::critical(this, "Error", QString::fromStdString(e.what()));
+            }
         }
-        else if (msg.contains("No suitable servers found"))
+        catch (const std::exception &e)
         {
-            QMessageBox::critical(this, "Error", "Server is currently unavailable, please try again later");
+            auto msg = QString::fromStdString(std::string(e.what()));
+            QMessageBox::critical(this, "Error", msg);
         }
-        else
+        catch (...)
         {
-            QMessageBox::critical(this, "Error", QString::fromStdString(e.what()));
+            QMessageBox::critical(this, "Error", "Unexpected error occured!");
         }
-    }
-    catch (const std::exception &e)
-    {
-        auto msg = QString::fromStdString(std::string(e.what()));
-        QMessageBox::critical(this, "Error", msg);
-    }
-    catch (...)
-    {
-        QMessageBox::critical(this, "Error", "Unexpected error occured!");
-    }
 }
 void SchoolApp::HideAnallysisWidgets()
 {
-    for (const auto &item : studegrademodels)
-    {
-        if (item.second.first)
+        for (const auto &item : studegrademodels)
         {
-            item.second.first->hide();
+            if (item.second.first)
+            {
+                item.second.first->hide();
+            }
         }
-    }
 }
 void SchoolApp::GradePerformance(const std::string &grade, const std::string &exam)
 {
-    bool full = false;
-    int grade_index = grademodel->getGradeByName(grade);
-    const Return_Grade &r_grade = grademodel->getGradeAt(grade_index);
+        bool full = false;
+        bool combined = false;
+        std::vector<School::exam_weight> combined_ass = {};
+        int grade_index = grademodel->getGradeByName(grade);
+        const Return_Grade &r_grade = grademodel->getGradeAt(grade_index);
 
-    for (const auto &ex : r_grade.exams())
-    {
-        if (ex.exam_name() == exam)
+        for (const auto &ex : r_grade.exams())
         {
-            full = ex.full_paper();
+            if (ex.exam_name() == exam)
+            {
+                combined = ex.combined_exam();
+                full = ex.full_paper();
+                if (combined)
+                {
+                    for (const auto &ass : ex.combinedexams())
+                    {
+                        School::exam_weight ass_w;
+                        ass_w.set_exam_name(ass.exam_name());
+                        ass_w.set_weight(ass.weight());
+                        combined_ass.push_back(ass_w);
+                    }
+                }
+            }
         }
-    }
-    std::vector<std::pair<int, std::string>> sub_order;
+        bool not_analysed = false;
+        if (combined)
+        {
+            for (auto &it : combined_ass)
+            {
+                for (const auto &r : r_grade.exams())
+                {
+                    if (it.exam_name() == r.exam_name())
+                    {
+                        it.set_full_paper(r.full_paper());
+                        not_analysed = r.analysed();
+                    }
+                }
+            }
 
-    for (const auto &item : r_grade.subjects())
-    {
-        sub_order.emplace_back(item.code(), item.subject());
-    }
-    std::string key = grade + " |" + exam;
-    MeritListModel *gradestude = nullptr;
-    QWidget *bucket = nullptr;
+            if (!not_analysed)
+            {
+                QMessageBox::warning(this, "Not Analysed", "Both the assessments to combine must be analyzed first!");
+                return;
+            }
+        }
+        std::vector<std::pair<int, std::string>> sub_order;
 
-    auto it = studegrademodels.find(key);
-    if (it != studegrademodels.end())
-    {
-        gradestude = it->second.second;
-        bucket = it->second.first;
-        bucket->show();
-    }
-    else
-    {
-        gradestude = new MeritListModel(this, school_details.category.toStdString());
-        gradestude->SetSubjectOrder(sub_order);
-        gradestude->setGrade(r_grade);
-        bucket = new QWidget();
-        bucket->setContentsMargins(0, 0, 0, 0);
-        bucket->setStyleSheet(R"(
+        for (const auto &item : r_grade.subjects())
+        {
+            sub_order.emplace_back(item.code(), item.subject());
+        }
+        std::string key = grade + " |" + exam;
+        MeritListModel *gradestude = nullptr;
+        QWidget *bucket = nullptr;
+
+        auto it = studegrademodels.find(key);
+        if (it != studegrademodels.end())
+        {
+            gradestude = it->second.second;
+            bucket = it->second.first;
+            bucket->show();
+        }
+        else
+        {
+            gradestude = new MeritListModel(this, school_details.category.toStdString());
+            gradestude->SetSubjectOrder(sub_order);
+            gradestude->setGrade(r_grade);
+            bucket = new QWidget();
+            bucket->setContentsMargins(0, 0, 0, 0);
+            bucket->setStyleSheet(R"(
                 QWidget {
                     border: 2px solid #fefefe;
                     border-radius: 12px;
@@ -4425,29 +4945,29 @@ void SchoolApp::GradePerformance(const std::string &grade, const std::string &ex
                 }
                 )");
 
-        bucket->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-        studegrademodels[key] = std::make_pair(bucket, gradestude);
+            bucket->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            studegrademodels[key] = std::make_pair(bucket, gradestude);
 
-        auto *grid = new QGridLayout(bucket);
-        grid->setContentsMargins(1, 1, 1, 1);
-        grid->setSpacing(6);
-        auto *total_stude = new QLabel(bucket);
-        total_stude->setObjectName("totalStudents");
-        total_stude->setAlignment(Qt::AlignCenter);
+            auto *grid = new QGridLayout(bucket);
+            grid->setContentsMargins(1, 1, 1, 1);
+            grid->setSpacing(6);
+            auto *total_stude = new QLabel(bucket);
+            total_stude->setObjectName("totalStudents");
+            total_stude->setAlignment(Qt::AlignCenter);
 
-        auto *grademean = new QLabel(bucket);
-        grademean->setObjectName("gradeMean");
-        grademean->setAlignment(Qt::AlignCenter);
+            auto *grademean = new QLabel(bucket);
+            grademean->setObjectName("gradeMean");
+            grademean->setAlignment(Qt::AlignCenter);
 
-        QPushButton *viewbtn = new QPushButton("View Assessment Analysis.", bucket);
-        viewbtn->setFocusPolicy(Qt::NoFocus);
+            QPushButton *viewbtn = new QPushButton("View Assessment Analysis.", bucket);
+            viewbtn->setFocusPolicy(Qt::NoFocus);
 
-        viewbtn->setEnabled(false);
-        grademean->setText("Loading...");
-        total_stude->setText("Loading...");
+            viewbtn->setEnabled(false);
+            grademean->setText("Loading...");
+            total_stude->setText("Loading...");
 
-        LoadStudentsScores(grade, exam, gradestude, full, [this, gradestude, viewbtn, grademean, total_stude, exam](bool success)
-                           {
+            LoadStudentsScores(grade, exam, gradestude, full, [this, gradestude, viewbtn, grademean, total_stude, exam](bool success)
+                               {
             if (!success)
             {
                 grademean->setText("Load failed");
@@ -4459,40 +4979,54 @@ void SchoolApp::GradePerformance(const std::string &grade, const std::string &ex
             total_stude->setText(number);
 
             grademean->setText("Grade mean: "+ QString::number(gradestude->gradeMean()));
-            viewbtn->setEnabled(true); });
+            viewbtn->setEnabled(true); }, combined_ass);
 
-        auto *gradelabel = new QLabel(QString::fromStdString(grade + " " + exam + " assessment."), bucket);
-        gradelabel->setStyleSheet("color:#4fc3f7; font-weight:bold;");
+            auto *gradelabel = new QLabel(QString::fromStdString(grade + " " + exam + " assessment."), bucket);
+            gradelabel->setStyleSheet("color:#4fc3f7; font-weight:bold;");
 
-        grid->addWidget(gradelabel, 0, 0, 1, 3);
-        grid->addWidget(total_stude, 1, 0);
-        grid->addWidget(grademean, 1, 2);
-        grid->addWidget(viewbtn, 2, 0, 1, 3);
-        grid->setAlignment(Qt::AlignCenter);
+            grid->addWidget(gradelabel, 0, 0, 1, 3);
+            grid->addWidget(total_stude, 1, 0);
+            grid->addWidget(grademean, 1, 2);
+            grid->addWidget(viewbtn, 2, 0, 1, 3);
+            grid->setAlignment(Qt::AlignCenter);
 
-        vboxhome->addWidget(bucket, 0, Qt::AlignTop);
-        vboxhome->addStretch();
+            vboxhome->addWidget(bucket, 0, Qt::AlignTop);
+            vboxhome->addStretch();
 
-        connect(viewbtn, &QPushButton::clicked, this, [this, gradestude, bucket]()
-                {
+            connect(viewbtn, &QPushButton::clicked, this, [this, gradestude, bucket]()
+                    {
             merittable->setModel(gradestude);
             stack->setCurrentWidget(meritpage); });
-    }
+        }
 }
 
 void SchoolApp::LoadStudentsScores(const std::string &grade, const std::string &exam, MeritListModel *model, bool p,
-                                   const std::function<void(bool)> &finished)
+                                   const std::function<void(bool)> &finished, std::vector<School::exam_weight> exams)
 {
-    [[maybe_unused]] QFuture<void> future = QtConcurrent::run([this, grade, exam, model, p, finished]()
-                                                              {
+        [[maybe_unused]] QFuture<void> future = QtConcurrent::run([this, grade, exam, exams, model, p, finished]()
+                                                                  {
         try
         {
             std::string user ="Name: "+ currentUser.teachername.toStdString()
                 + " code:"+ std::to_string(currentUser.teachercode);
 
             std::string s_id =currentUser.school_id.toStdString();
-
-            School::MeritList studentlist =client.FetchStudentsScores(grade,exam,s_id,user,p);
+            School::MeritList studentlist;
+           if(!exams.empty()){
+                School::CombinedMeritRequest request;
+                request.set_school_id(s_id);
+                request.set_grade(grade);
+                request.set_exam_name(exam);
+                for(const auto& item:exams){
+                    auto* Assess=request.add_exams_to_combine();
+                    Assess->set_exam_name(item.exam_name());
+                    Assess->set_weight(item.weight());
+                    Assess->set_full_paper(item.full_paper());
+                }
+                studentlist=client.FetchCombinedExamMerit(request,user);
+           }else{
+                studentlist=client.FetchStudentsScores(grade,exam,s_id,user,p);
+            }
 
             std::vector<Studentmerit> grd_stude;
 
@@ -4517,6 +5051,15 @@ void SchoolApp::LoadStudentsScores(const std::string &grade, const std::string &
                     l_sub.level =subs.level();
 
                     st.subjects.emplace_back(l_sub);
+                }
+                if(l.combinedscores_size()>0){
+                    for(const auto&c_subs:l.combinedscores()){
+                        Subject c_subject;
+                        c_subject.subject=c_subs.subject_name();
+                        c_subject.marks=c_subs.score();
+                        c_subject.exam_name=c_subs.exam_name();
+                        st.combined_subjects.emplace_back(c_subject);
+                    }
                 }
                 grd_stude.push_back(st);
             }
@@ -4550,24 +5093,24 @@ void SchoolApp::LoadStudentsScores(const std::string &grade, const std::string &
 
 void SchoolApp::Analysis()
 {
-    QPlainTextEdit *editor = new QPlainTextEdit();
-    editor->setPlainText("There are no existing analysed Assessments!");
-    vboxhome->addWidget(editor);
-    editor->setReadOnly(true);
-    editor->setMaximumHeight(50);
-    editor->setVisible(false);
+        QPlainTextEdit *editor = new QPlainTextEdit();
+        editor->setPlainText("There are no existing analysed Assessments!");
+        vboxhome->addWidget(editor);
+        editor->setReadOnly(true);
+        editor->setMaximumHeight(50);
+        editor->setVisible(false);
 
-    if (exammodel->rowCount() == 0)
-        LoadExams();
-    if (exammodel->rowCount() == 0)
-        return;
-    if (grademodel->rowCount() == 0)
-        LoadGrades();
-    if (grademodel->rowCount() == 0)
-        return;
+        if (exammodel->rowCount() == 0)
+            LoadExams();
+        if (exammodel->rowCount() == 0)
+            return;
+        if (grademodel->rowCount() == 0)
+            LoadGrades();
+        if (grademodel->rowCount() == 0)
+            return;
 
-    connect(juniorbtn, &QPushButton::clicked, this, [this, editor]()
-            {
+        connect(juniorbtn, &QPushButton::clicked, this, [this, editor]()
+                {
                 HideAnallysisWidgets();
                 editor->setVisible(false);
                 bool found = false;
@@ -4602,46 +5145,41 @@ void SchoolApp::Analysis()
                     editor->setVisible(true);
                 } });
 
-    connect(primarybtn, &QPushButton::clicked, this, [this, editor]()
-            {
+        connect(primarybtn, &QPushButton::clicked, this, [this, editor]()
+                {
          bool found=false;
          HideAnallysisWidgets();
          editor->setVisible(false);
-
          bool found_ass=false;
-        for(int r=0;r<exammodel->rowCount();++r){
-            const School::Exam& assmnt=exammodel->getExamAt(r);
-
-            for(int i=0;i<grademodel->rowCount();++i){
-            const Return_Grade& grd=grademodel->getGradeAt(i);
-            for(const auto& ass:grd.exams()){
-                if(assmnt.exam_name()!=ass.exam_name())continue;
-                if(ass.analysed()==false)continue;
-                found_ass=true;
-                QString grdna=QString::fromStdString(grd.name());
-                if(grd.level()==School::Category::PRIMARY||school_details.category=="SECONDARY"){
-                    std::string assessment=ass.exam_name();
-                    found=true;
-                    GradePerformance(grd.name(),assessment);
+         for(int i=0;i<grademodel->rowCount();++i){
+            const Return_Grade& pgrd=grademodel->getGradeAt(i);
+            if (pgrd.level() == School::Category::JUNIOR)
+                    {
+                        continue;
                     }
-                break;
-                }
+            std::optional<std::string> latest;
+
+            for(const auto& exms:pgrd.exams()){
+                if(!exms.analysed())continue;
+                latest=exms.exam_name();
             }
-            if(found_ass)break;
-        }
+            if(!latest.has_value())continue;
+            found=true;
+            GradePerformance(pgrd.name(),latest.value());
+
+         }
         if(!found){
             editor->setVisible(true);
-            return;
         } });
 }
 void SchoolApp::setloadedSubject(const std::string &grade, const std::string &exam, const std::string &subject, bool full_p, int ppno)
 {
-    QFuture<void> future = QtConcurrent::run([this, grade, exam, subject]()
-                                             {
+        QFuture<void> future = QtConcurrent::run([=, this]()
+                                                 {
        try{
         std::string user="Name: "+currentUser.teachername.toStdString()+" code:"+std::to_string(currentUser.teachercode);
         std::string s_id=currentUser.school_id.toStdString();
-         std::string reply=client.setLoadedSubjects(grade,exam,subject,s_id,user);
+         std::string reply=client.setLoadedSubjects(grade,exam,subject,s_id,user,full_p,ppno);
        }
        catch(const std::runtime_error& e){
         QMetaObject::invokeMethod(this,[this,e=QString::fromStdString(e.what())](){
@@ -4667,586 +5205,594 @@ void SchoolApp::setloadedSubject(const std::string &grade, const std::string &ex
                 QMessageBox::critical(this,"Error","Unexpected error occured!");
             }); 
         } });
-    QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
-    QPointer<QFutureWatcher<void>> safewatcher(watcher);
-    connect(watcher, &QFutureWatcher<void>::finished, this, [this, safewatcher]()
-            {
+        QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
+        QPointer<QFutureWatcher<void>> safewatcher(watcher);
+        connect(watcher, &QFutureWatcher<void>::finished, this, [this, safewatcher]()
+                {
         if(!safewatcher)return;
         
         safewatcher->deleteLater(); });
-    watcher->setFuture(future);
+        watcher->setFuture(future);
 }
 
 bool SchoolApp::isallsubjectsLoaded(const std::string &grade, const std::string &exam)
 {
-    try
-    {
-        bool loaded = false;
-        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
-        std::string s_id = currentUser.school_id.toStdString();
-        SubjectList sublist = client.fetchLoadedSubjects(grade, exam, s_id, user);
-        if (grademodel->rowCount() == 0)
-            LoadGrades();
-        int row = grademodel->getGradeByName(grade);
-        const Return_Grade &grd = grademodel->getGradeAt(row);
-        bool full = false;
-        for (const auto &paper : grd.exams())
+        try
         {
-            if (paper.exam_name() == exam)
+            bool loaded = false;
+            std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+            std::string s_id = currentUser.school_id.toStdString();
+            SubjectList sublist = client.fetchLoadedSubjects(grade, exam, s_id, user);
+            if (grademodel->rowCount() == 0)
+                LoadGrades();
+            int row = grademodel->getGradeByName(grade);
+            const Return_Grade &grd = grademodel->getGradeAt(row);
+            bool full = false;
+            for (const auto &paper : grd.exams())
             {
-                full = paper.full_paper();
-                break;
+                if (paper.exam_name() == exam)
+                {
+                    full = paper.full_paper();
+                    break;
+                }
+            }
+            if (full)
+            {
+                if (sublist.subject().empty())
+                    return true;
+                QStringList notloaded;
+                for (const auto &sub : sublist.subject())
+                {
+                    notloaded.append(QString::fromStdString(sub));
+                }
+                QString unloadedtext = notloaded.join(", ");
+                QMessageBox::information(this, "not loaded", "Scores for " + unloadedtext + " have not been loaded!");
+                return false;
+            }
+            else
+            {
+
+                std::set<std::string> l_areas;
+                for (const auto &sub : sublist.subject())
+                {
+                    l_areas.insert(sub);
+                }
+                QStringList missing;
+                for (const auto &sub : grd.subjects())
+                {
+                    if (l_areas.contains(sub.subject()))
+                        continue;
+                    missing.append(QString::fromStdString(sub.subject()));
+                }
+                if (missing.isEmpty())
+                {
+                    loaded = true;
+                }
+                if (!loaded)
+                {
+                    QString text = missing.join(", ");
+                    QMessageBox::information(this, "not loaded", "Scores for " + text + " have not been loaded!");
+                }
+                return loaded;
             }
         }
-        if (full)
+        catch (const std::runtime_error &e)
         {
-            if (sublist.subject().empty())
-                return true;
-            QStringList notloaded;
-            for (const auto &sub : sublist.subject())
+            auto msg = QString::fromStdString(e.what());
+            if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
             {
-                notloaded.append(QString::fromStdString(sub));
+                QMessageBox::critical(this, "Error", "Failed to connect. Please check your internet connection and try again.");
             }
-            QString unloadedtext = notloaded.join(", ");
-            QMessageBox::information(this, "not loaded", "Scores for " + unloadedtext + " have not been loaded!");
+            else if (msg.contains("No suitable servers found"))
+            {
+                QMessageBox::critical(this, "Error", "Server is currently unavailable, please try again later");
+            }
+            else
+            {
+                QMessageBox::critical(this, "Error", QString::fromStdString(e.what()));
+            }
             return false;
         }
-        else
-        {
-
-            std::set<std::string> l_areas;
-            for (const auto &sub : sublist.subject())
-            {
-                l_areas.insert(sub);
-            }
-            QStringList missing;
-            for (const auto &sub : grd.subjects())
-            {
-                if (l_areas.contains(sub.subject()))
-                    continue;
-                missing.append(QString::fromStdString(sub.subject()));
-            }
-            if (missing.isEmpty())
-            {
-                loaded = true;
-            }
-            if (!loaded)
-            {
-                QString text = missing.join(", ");
-                QMessageBox::information(this, "not loaded", "Scores for " + text + " have not been loaded!");
-            }
-            return loaded;
-        }
-    }
-    catch (const std::runtime_error &e)
-    {
-        auto msg = QString::fromStdString(e.what());
-        if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
-        {
-            QMessageBox::critical(this, "Error", "Failed to connect. Please check your internet connection and try again.");
-        }
-        else if (msg.contains("No suitable servers found"))
-        {
-            QMessageBox::critical(this, "Error", "Server is currently unavailable, please try again later");
-        }
-        else
-        {
-            QMessageBox::critical(this, "Error", QString::fromStdString(e.what()));
-        }
-        return false;
-    }
 }
 QString SchoolApp::GetGrade(const double &pts)
 {
-    int point = static_cast<int>(std::round(pts));
-    if (school_details.category == "SECONDARY")
-    {
-        if (point >= 12)
-            return "A";
-        else if (point >= 11)
-            return "A-";
-        else if (point >= 10)
-            return "B+";
-        else if (point >= 9)
-            return "B";
-        else if (point >= 8)
-            return "B-";
-        else if (point >= 7)
-            return "C+";
-        else if (point >= 6)
-            return "C";
-        else if (point >= 5)
-            return "C-";
-        else if (point >= 4)
-            return "D+";
-        else if (point >= 3)
-            return "D";
-        else if (point >= 2)
-            return "D-";
-        else if (point >= 0)
-            return "E";
+        int point = static_cast<int>(std::round(pts));
+        if (school_details.category == "SECONDARY")
+        {
+            if (point >= 12)
+                return "A";
+            else if (point >= 11)
+                return "A-";
+            else if (point >= 10)
+                return "B+";
+            else if (point >= 9)
+                return "B";
+            else if (point >= 8)
+                return "B-";
+            else if (point >= 7)
+                return "C+";
+            else if (point >= 6)
+                return "C";
+            else if (point >= 5)
+                return "C-";
+            else if (point >= 4)
+                return "D+";
+            else if (point >= 3)
+                return "D";
+            else if (point >= 2)
+                return "D-";
+            else if (point >= 0)
+                return "E";
+            else
+            {
+                return "";
+            }
+        }
         else
         {
-            return "";
+            if (point >= 8)
+                return "EE1";
+            else if (point >= 7)
+                return "EE2";
+            else if (point >= 6)
+                return "ME1";
+            else if (point >= 5)
+                return "ME2";
+            else if (point >= 4)
+                return "AE1";
+            else if (point >= 3)
+                return "AE2";
+            else if (point >= 2)
+                return "BE1";
+            else if (point >= 0)
+                return "BE2";
+            else
+            {
+                return "";
+            }
         }
-    }
-    else
-    {
-        if (point >= 8)
-            return "EE1";
-        else if (point >= 7)
-            return "EE2";
-        else if (point >= 6)
-            return "ME1";
-        else if (point >= 5)
-            return "ME2";
-        else if (point >= 4)
-            return "AE1";
-        else if (point >= 3)
-            return "AE2";
-        else if (point >= 2)
-            return "BE1";
-        else if (point >= 0)
-            return "BE2";
-        else
-        {
-            return "";
-        }
-    }
 }
 void SchoolApp::meritStatistics(ExportMerit &sta)
 {
-    const int rows = sta.model->rowCount();
-    const int cols = sta.model->columnCount();
+        const int rows = sta.model->rowCount();
+        const int cols = sta.model->columnCount();
 
-    for (int i = 0; i < rows; ++i)
-    {
-        auto student = sta.model->getStudentAt(i);
-        QString name = QString::fromStdString(student.name);
-        QString adm = QString::fromStdString(student.upi);
-
-        for (const auto &sub : student.subjects)
+        for (int i = 0; i < rows; ++i)
         {
-            SubjectStudent item;
-            item.name = name;
-            item.adm = adm;
-            item.marks = sub.marks;
-            item.gender = QString::fromStdString(student.sex);
-            item.level = QString::fromStdString(sub.level);
+            auto student = sta.model->getStudentAt(i);
+            QString name = QString::fromStdString(student.name);
+            QString adm = QString::fromStdString(student.upi);
 
-            sta.bestscorers[QString::fromStdString(sub.subject)].push_back(item);
-        }
-    }
-    // sort student per subject from  best
-    for (auto it = sta.bestscorers.begin(); it != sta.bestscorers.end(); ++it)
-    {
-        auto &vec = it.value();
-        std::sort(vec.begin(), vec.end(), [](const SubjectStudent &a, const SubjectStudent &b)
-                  { return a.marks > b.marks; });
-    }
-
-    for (int r = 0; r < rows; ++r)
-    {
-        for (int c = 0; c < cols; ++c)
-        {
-            auto idx = sta.model->index(r, c);
-            QVariant value = sta.model->data(idx, Qt::DisplayRole);
-            if (c == cols - 2)
+            for (const auto &sub : student.subjects)
             {
-                sta.gradesCount[value.toString().trimmed()]++;
-            }
-            if (c == cols - 3)
-            {
-                sta.totalPoints += value.toInt();
-            }
-            if (c >= 3 && c <= cols - 5)
-            {
-                QString subject = sta.model->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString().trimmed();
-                QString level = sta.model->data(idx, Qt::UserRole).toString();
+                SubjectStudent item;
+                item.name = name;
+                item.adm = adm;
+                item.marks = sub.marks;
+                item.gender = QString::fromStdString(student.sex);
+                item.level = QString::fromStdString(sub.level);
 
-                QString str = value.toString().trimmed();
-                QRegularExpression re(R"(^\s*(\d+(\.\d+)?))");
-                QRegularExpressionMatch match = re.match(str);
-
-                bool ok = false;
-                double marks = -1;
-
-                if (match.hasMatch())
-                {
-                    marks = match.captured(1).toDouble(&ok);
-                }
-                if (marks >= 0)
-                {
-                    sta.subjectMarks[subject] += marks;
-                    sta.subjectCount[subject]++;
-                }
-                if (!level.isEmpty())
-                {
-                    sta.subjectGradeCount[subject][level]++;
-                }
+                sta.bestscorers[QString::fromStdString(sub.subject)].push_back(item);
             }
         }
-    }
-    if (school_details.category == "SECONDARY")
-    {
-        sta.gradesOrder = {"A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "E", "X"};
-    }
-    else
-    {
-        sta.gradesOrder = {"EE1", "EE2", "ME1", "ME2", "AE1", "AE2", "BE1", "BE2", "X"};
-    }
+        // sort student per subject from  best
+        for (auto it = sta.bestscorers.begin(); it != sta.bestscorers.end(); ++it)
+        {
+            auto &vec = it.value();
+            std::sort(vec.begin(), vec.end(), [](const SubjectStudent &a, const SubjectStudent &b)
+                      { return a.marks > b.marks; });
+        }
+        int col_level=-1;
+        int col_pts=-1;
+        for (int r = 0; r < rows; ++r)
+        {
+            for (int c = 0; c < cols; ++c)
+            {
+                auto idx = sta.model->index(r, c);
+                QVariant value = sta.model->data(idx, Qt::DisplayRole);
+                QString lev=sta.model->headerData(c,Qt::Horizontal,Qt::DisplayRole).toString().trimmed();
+                if(lev=="LVL"){
+                    col_level = c;
+                }
+                else if(lev=="PTS"){
+                    col_pts = c;
+                }
+                if (c == col_level)
+                {
+                    sta.gradesCount[value.toString().trimmed()]++;
+                }
+                if (c == col_pts)
+                {
+                    sta.totalPoints += value.toInt();
+                }
+                if (c >= 3 && c <= cols - 5)
+                {
+                    QString subject = sta.model->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString().trimmed();
+                    QString level = sta.model->data(idx, Qt::UserRole).toString();
+
+                    QString str = value.toString().trimmed();
+                    QRegularExpression re(R"(^\s*(\d+(\.\d+)?))");
+                    QRegularExpressionMatch match = re.match(str);
+
+                    bool ok = false;
+                    double marks = -1;
+
+                    if (match.hasMatch())
+                    {
+                        marks = match.captured(1).toDouble(&ok);
+                    }
+                    if (marks >= 0)
+                    {
+                        sta.subjectMarks[subject] += marks;
+                        sta.subjectCount[subject]++;
+                    }
+                    if (!level.isEmpty())
+                    {
+                        sta.subjectGradeCount[subject][level]++;
+                    }
+                }
+            }
+        }
+        if (school_details.category == "SECONDARY")
+        {
+            sta.gradesOrder = {"A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "E", "X"};
+        }
+        else
+        {
+            sta.gradesOrder = {"EE1", "EE2", "ME1", "ME2", "AE1", "AE2", "BE1", "BE2", "X"};
+        }
 }
 void SchoolApp::MeritList(QXlsx::Document &xlsx, const ExportMerit &data)
 {
-    xlsx.addSheet("Meritlist");
-    xlsx.selectSheet("Meritlist");
-    const int cols = data.model->columnCount();
-    const int rows = data.model->rowCount();
+        xlsx.addSheet("Meritlist");
+        xlsx.selectSheet("Meritlist");
+        const int cols = data.model->columnCount();
+        const int rows = data.model->rowCount();
 
-    QXlsx::Format titleFormat;
-    titleFormat.setFontBold(true);
-    titleFormat.setFontSize(14);
-    titleFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-    xlsx.mergeCells(QXlsx::CellRange(1, 1, 1, cols));
-    xlsx.write(1, 1, school_details.name, titleFormat);
+        QXlsx::Format titleFormat;
+        titleFormat.setFontBold(true);
+        titleFormat.setFontSize(14);
+        titleFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
+        xlsx.mergeCells(QXlsx::CellRange(1, 1, 1, cols));
+        xlsx.write(1, 1, school_details.name, titleFormat);
 
-    xlsx.mergeCells(QXlsx::CellRange(2, 1, 2, cols));
-    xlsx.write(2, 1, data.examTitle, titleFormat);
+        xlsx.mergeCells(QXlsx::CellRange(2, 1, 2, cols));
+        xlsx.write(2, 1, data.examTitle, titleFormat);
 
-    QXlsx::Format headerFormat;
-    headerFormat.setFontBold(true);
-    headerFormat.setFontSize(13);
-    headerFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-    headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        QXlsx::Format headerFormat;
+        headerFormat.setFontBold(true);
+        headerFormat.setFontSize(13);
+        headerFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
+        headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
 
-    QXlsx::Format textFormat;
-    textFormat.setFontSize(12);
-    textFormat.setHorizontalAlignment(QXlsx::Format::AlignLeft);
-    textFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
-    textFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        QXlsx::Format textFormat;
+        textFormat.setFontSize(12);
+        textFormat.setHorizontalAlignment(QXlsx::Format::AlignLeft);
+        textFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
+        textFormat.setBorderStyle(QXlsx::Format::BorderThin);
 
-    QXlsx::Format dataFormat;
-    dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
-    dataFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-    dataFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
-    dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        QXlsx::Format dataFormat;
+        dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        dataFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
+        dataFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
+        dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
 
-    for (int i = 0; i < cols; ++i)
-    {
-        xlsx.write(4, i + 1, data.model->headerData(i, Qt::Horizontal, Qt::DisplayRole), headerFormat);
-    }
-    for (int r = 0; r < rows; ++r)
-    {
-        for (int c = 0; c < cols; ++c)
+        for (int i = 0; i < cols; ++i)
         {
-            QModelIndex idx = data.model->index(r, c);
-            QVariant value = data.model->data(idx, Qt::DisplayRole);
-
-            QXlsx::Format fmt = (c <= 1) ? textFormat : dataFormat;
-            xlsx.write(r + 5, c + 1, value, fmt);
+            xlsx.write(3, i + 1, data.model->headerData(i, Qt::Horizontal, Qt::DisplayRole), headerFormat);
         }
-    }
+        for (int r = 0; r < rows; ++r)
+        {
+            for (int c = 0; c < cols; ++c)
+            {
+                QModelIndex idx = data.model->index(r, c);
+                QVariant value = data.model->data(idx, Qt::DisplayRole);
+
+                QXlsx::Format fmt = (c <= 1) ? textFormat : dataFormat;
+                xlsx.write(r + 4, c + 1, value, fmt);
+            }
+        }
 }
 void SchoolApp::exporttoExcel(MeritListModel *model, const QString &filename)
 {
-    if (!model || model->rowCount() == 0)
-        return;
-    auto currentfilename = filename;
-    QString safefile = currentfilename.remove(QRegularExpression(R"([<>:"/\\|?*])"));
-    QString name = safefile + ".xlsx";
-    QString meritsavepath = resolveSavePath(name);
-    const School::Return_Grade &grd = model->getCurrentGrade();
+        if (!model || model->rowCount() == 0)
+            return;
+        auto currentfilename = filename;
+        QString safefile = currentfilename.remove(QRegularExpression(R"([<>:"/\\|?*])"));
+        QString name = safefile + ".xlsx";
+        QString meritsavepath = resolveSavePath(name);
+        const School::Return_Grade &grd = model->getCurrentGrade();
 
-    auto fi = filename;
-    QString examtitle = fi.remove(QRegularExpression("[|()]"));
+        auto fi = filename;
+        QString examtitle = fi.remove(QRegularExpression("[|()]"));
 
-    examtitle = examtitle.simplified();
-    examtitle += " ASSESSMENT LIST";
+        examtitle = examtitle.simplified();
+        examtitle += " ASSESSMENT LIST";
 
-    QXlsx::Document xlsx;
-    ExportMerit statics;
-    statics.model = model;
-    statics.examTitle = examtitle;
-    statics.grade = grd;
-    meritStatistics(statics);
+        QXlsx::Document xlsx;
+        ExportMerit statics;
+        statics.model = model;
+        statics.examTitle = examtitle;
+        statics.grade = grd;
+        meritStatistics(statics);
 
-    MeritList(xlsx, statics);
-    AnalysisBreakdown(xlsx, statics);
+        MeritList(xlsx, statics);
+        AnalysisBreakdown(xlsx, statics);
 
-    QFileInfo info(meritsavepath);
-    bool success = xlsx.saveAs(meritsavepath);
-    if (success)
-    {
-        QMessageBox::information(this, "Export Complete",
-                                 "Excel file has been exported successfully.\n\nLocation:\n" + meritsavepath);
-    }
-    else
-    {
-        QMessageBox::critical(this, "Export Failed", "Failed to export Excel file.");
-    }
+        QFileInfo info(meritsavepath);
+        bool success = xlsx.saveAs(meritsavepath);
+        if (success)
+        {
+            QMessageBox::information(this, "Export Complete",
+                                     "Excel file has been exported successfully.\n\nLocation:\n" + meritsavepath);
+        }
+        else
+        {
+            QMessageBox::critical(this, "Export Failed", "Failed to export Excel file.");
+        }
 }
 void SchoolApp::AnalysisBreakdown(QXlsx::Document &xlsx, const ExportMerit &data)
 {
-    xlsx.addSheet("Breakdown");
-    xlsx.selectSheet("Breakdown");
+        xlsx.addSheet("Breakdown");
+        xlsx.selectSheet("Breakdown");
 
-    const int cols = data.model->columnCount();
+        const int cols = data.model->columnCount();
 
-    QXlsx::Format dataFormat;
-    dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
-    dataFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-    dataFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
-    dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        QXlsx::Format dataFormat;
+        dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        dataFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
+        dataFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
+        dataFormat.setBorderStyle(QXlsx::Format::BorderThin);
 
-    QXlsx::Format headerFormat;
-    headerFormat.setFontBold(true);
-    headerFormat.setFontSize(13);
-    headerFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
-    headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        QXlsx::Format headerFormat;
+        headerFormat.setFontBold(true);
+        headerFormat.setFontSize(13);
+        headerFormat.setHorizontalAlignment(QXlsx::Format::AlignHCenter);
+        headerFormat.setBorderStyle(QXlsx::Format::BorderThin);
 
-    QXlsx::Format textFormat;
-    textFormat.setBorderStyle(QXlsx::Format::BorderThin);
-    textFormat.setHorizontalAlignment(QXlsx::Format::AlignLeft);
-    textFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
-    textFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        QXlsx::Format textFormat;
+        textFormat.setBorderStyle(QXlsx::Format::BorderThin);
+        textFormat.setHorizontalAlignment(QXlsx::Format::AlignLeft);
+        textFormat.setVerticalAlignment(QXlsx::Format::AlignVCenter);
+        textFormat.setBorderStyle(QXlsx::Format::BorderThin);
 
-    QVector<SubjectBreakdown> breakdowns;
-    for (const auto &subject : data.subjectGradeCount.keys())
-    {
-        double pts = 0.0;
-        int entries = 0;
-        for (const auto &g : data.gradesOrder)
+        QVector<SubjectBreakdown> breakdowns;
+        for (const auto &subject : data.subjectGradeCount.keys())
         {
-            int count = data.subjectGradeCount[subject].value(g, 0);
-            entries += count;
-            pts += GetGradePoint(g, count);
-        }
-        double marks = data.subjectMarks.value(subject, 0.0);
-        int studecount = data.subjectCount.value(subject, 0);
+            double pts = 0.0;
+            int entries = 0;
+            for (const auto &g : data.gradesOrder)
+            {
+                int count = data.subjectGradeCount[subject].value(g, 0);
+                entries += count;
+                pts += GetGradePoint(g, count);
+            }
+            double marks = data.subjectMarks.value(subject, 0.0);
+            int studecount = data.subjectCount.value(subject, 0);
 
-        SubjectBreakdown b;
-        b.subj = subject;
-        b.entries = entries;
-        b.av_pts = (pts > 0) ? pts / entries : 0;
-        b.av_marks = (studecount > 0) ? marks / studecount : 0;
-        breakdowns.push_back(b);
-    }
-    std::sort(breakdowns.begin(), breakdowns.end(), [](const auto &a, const auto &b)
-              {
+            SubjectBreakdown b;
+            b.subj = subject;
+            b.entries = entries;
+            b.av_pts = (pts > 0) ? pts / entries : 0;
+            b.av_marks = (studecount > 0) ? marks / studecount : 0;
+            breakdowns.push_back(b);
+        }
+        std::sort(breakdowns.begin(), breakdowns.end(), [](const auto &a, const auto &b)
+                  {
         if(a.av_pts!=b.av_pts)return a.av_pts>b.av_pts;
         return a.av_marks>b.av_marks; });
 
-    xlsx.mergeCells(QXlsx::CellRange(1, 1, 1, cols));
-    xlsx.write(1, 1, QString::fromStdString(data.grade.name()) + " Performance Level Breakdown", headerFormat);
+        xlsx.mergeCells(QXlsx::CellRange(1, 1, 1, cols));
+        xlsx.write(1, 1, QString::fromStdString(data.grade.name()) + " Performance Level Breakdown", headerFormat);
 
-    int col = 2;
-    int startrow = 2;
-    xlsx.write(startrow, 1, "Grade", headerFormat);
-    for (const auto &item : data.gradesOrder)
-    {
-        xlsx.write(startrow, col, item, headerFormat);
-        col++;
-    }
-    xlsx.write(startrow, col, "ENTRY", headerFormat);
-    xlsx.write(startrow, col + 1, "A.MRK", headerFormat);
-    xlsx.write(startrow, col + 2, "A.PTs", headerFormat);
-    xlsx.write(startrow, col + 3, "LVL", headerFormat);
-
-    int totalEntry = 0;
-    col = 2;
-    xlsx.write(startrow + 1, 1, QString::fromStdString(data.grade.name()), headerFormat);
-    for (const auto &item : data.gradesOrder)
-    {
-        int count = data.gradesCount.value(item, 0);
-        totalEntry += count;
-        xlsx.write(startrow + 1, col, count, dataFormat);
-        ++col;
-    }
-    double avg_marks = 0.0;
-    double avg_pts = 0.0;
-    int allsubcount = 0;
-    for (const auto &item : breakdowns)
-    {
-        if (item.av_marks > 0)
+        int col = 2;
+        int startrow = 2;
+        xlsx.write(startrow, 1, "Grade", headerFormat);
+        for (const auto &item : data.gradesOrder)
         {
-            avg_marks += item.av_marks;
-            allsubcount++;
+            xlsx.write(startrow, col, item, headerFormat);
+            col++;
         }
+        xlsx.write(startrow, col, "ENTRY", headerFormat);
+        xlsx.write(startrow, col + 1, "A.MRK", headerFormat);
+        xlsx.write(startrow, col + 2, "A.PTs", headerFormat);
+        xlsx.write(startrow, col + 3, "LVL", headerFormat);
 
-        avg_pts += item.av_pts;
-    }
-    avg_pts = (allsubcount == 0) ? 0 : avg_pts / allsubcount;
-    avg_marks = (allsubcount == 0) ? 0 : avg_marks / allsubcount;
-
-    xlsx.write(startrow + 1, col, totalEntry, headerFormat);
-    xlsx.write(startrow + 1, col + 1, QString::number(avg_marks, 'f', 3), headerFormat);
-    xlsx.write(startrow + 1, col + 2, QString::number(avg_pts, 'f', 3), headerFormat);
-    xlsx.write(startrow + 1, col + 3, GetGrade(avg_pts), headerFormat);
-
-    int subjectRow = startrow + 3;
-    col = 1;
-    xlsx.mergeCells(QXlsx::CellRange(subjectRow, col, subjectRow, cols));
-    xlsx.write(subjectRow, col, "Subject's Performance Breakdown", headerFormat);
-
-    int gcol = 2;
-    subjectRow += 1;
-    xlsx.write(subjectRow, 1, "Subject", headerFormat);
-    for (const auto &item : data.gradesOrder)
-    {
-        xlsx.write(subjectRow, gcol++, item, headerFormat);
-    }
-    xlsx.write(subjectRow, gcol++, "ENTRY", headerFormat);
-    xlsx.write(subjectRow, gcol++, "A.MRK", headerFormat);
-    xlsx.write(subjectRow, gcol++, "A.PTs", headerFormat);
-    xlsx.write(subjectRow, gcol++, "LVL", headerFormat);
-
-    subjectRow += 1;
-    for (const auto &item : breakdowns)
-    {
-        int subcol = 1;
-        int total = 0;
-        xlsx.write(subjectRow, subcol++, item.subj, textFormat);
-        for (const auto &level : data.gradesOrder)
+        int totalEntry = 0;
+        col = 2;
+        xlsx.write(startrow + 1, 1, QString::fromStdString(data.grade.name()), headerFormat);
+        for (const auto &item : data.gradesOrder)
         {
-            int count = data.subjectGradeCount[item.subj].value(level, 0);
-            total += count;
-            xlsx.write(subjectRow, subcol++, count, dataFormat);
+            int count = data.gradesCount.value(item, 0);
+            totalEntry += count;
+            xlsx.write(startrow + 1, col, count, dataFormat);
+            ++col;
         }
-
-        xlsx.write(subjectRow, subcol++, total, headerFormat);
-        xlsx.write(subjectRow, subcol++, QString::number(item.av_marks, 'f', 3), headerFormat);
-        xlsx.write(subjectRow, subcol++, QString::number(item.av_pts, 'f', 3), headerFormat);
-        xlsx.write(subjectRow, subcol, GetGrade(item.av_pts), headerFormat);
-        subjectRow++;
-    }
-
-    // best three learners per subject handling ties also
-    // Create A new sheet
-    xlsx.addSheet("Subjects top");
-    xlsx.selectSheet("Subjects top");
-
-    int studentRow = 2;
-    int MaxNameLength = 1;
-    for (auto it = data.bestscorers.begin(); it != data.bestscorers.end(); ++it)
-    {
-        const auto &subject = it.key();
-        const auto &learners = it.value();
-        // Header for subject
-        studentRow += 2;
-        xlsx.mergeCells(QXlsx::CellRange(studentRow, 1, studentRow, 7));
-        xlsx.write(studentRow, 1, subject + " Highest Scorers", headerFormat);
-
-        int rank = 1;
-        studentRow += 1;
-        xlsx.write(studentRow, 2, "ADM", headerFormat);
-        xlsx.write(studentRow, 3, "GND", headerFormat);
-        xlsx.write(studentRow, 4, "NAME", headerFormat);
-        xlsx.write(studentRow, 5, "MRKS", headerFormat);
-        xlsx.write(studentRow, 6, "LVL", headerFormat);
-        xlsx.write(studentRow, 7, "RANK", headerFormat);
-        studentRow += 1;
-        for (int i = 0; i < learners.size(); ++i)
+        double avg_marks = 0.0;
+        double avg_pts = 0.0;
+        int allsubcount = 0;
+        for (const auto &item : breakdowns)
         {
-            auto item = learners[i];
-            MaxNameLength = std::max(MaxNameLength, static_cast<int>(item.name.length()));
-
-            if (i >= 3 && item.marks < learners[i - 1].marks)
-                break;
-
-            if (i > 0 && item.marks != learners[i - 1].marks)
+            if (item.av_marks > 0)
             {
-                rank++;
+                avg_marks += item.av_marks;
+                allsubcount++;
             }
-            xlsx.write(studentRow, 2, item.adm, dataFormat);
-            xlsx.write(studentRow, 3, (item.gender == "Male") ? "M" : "F", dataFormat);
-            xlsx.write(studentRow, 4, item.name, textFormat);
-            xlsx.write(studentRow, 5, item.marks, dataFormat);
-            xlsx.write(studentRow, 6, item.level, dataFormat);
-            xlsx.write(studentRow, 7, rank, dataFormat);
-            studentRow++;
+
+            avg_pts += item.av_pts;
         }
-        xlsx.setColumnWidth(4, MaxNameLength + 5);
-    }
+        avg_pts = (allsubcount == 0) ? 0 : avg_pts / allsubcount;
+        avg_marks = (allsubcount == 0) ? 0 : avg_marks / allsubcount;
+
+        xlsx.write(startrow + 1, col, totalEntry, headerFormat);
+        xlsx.write(startrow + 1, col + 1, QString::number(avg_marks, 'f', 3), headerFormat);
+        xlsx.write(startrow + 1, col + 2, QString::number(avg_pts, 'f', 3), headerFormat);
+        xlsx.write(startrow + 1, col + 3, GetGrade(avg_pts), headerFormat);
+
+        int subjectRow = startrow + 3;
+        col = 1;
+        xlsx.mergeCells(QXlsx::CellRange(subjectRow, col, subjectRow, cols));
+        xlsx.write(subjectRow, col, "Subject's Performance Breakdown", headerFormat);
+
+        int gcol = 2;
+        subjectRow += 1;
+        xlsx.write(subjectRow, 1, "Subject", headerFormat);
+        for (const auto &item : data.gradesOrder)
+        {
+            xlsx.write(subjectRow, gcol++, item, headerFormat);
+        }
+        xlsx.write(subjectRow, gcol++, "ENTRY", headerFormat);
+        xlsx.write(subjectRow, gcol++, "A.MRK", headerFormat);
+        xlsx.write(subjectRow, gcol++, "A.PTs", headerFormat);
+        xlsx.write(subjectRow, gcol++, "LVL", headerFormat);
+
+        subjectRow += 1;
+        for (const auto &item : breakdowns)
+        {
+            int subcol = 1;
+            int total = 0;
+            xlsx.write(subjectRow, subcol++, item.subj, textFormat);
+            for (const auto &level : data.gradesOrder)
+            {
+                int count = data.subjectGradeCount[item.subj].value(level, 0);
+                total += count;
+                xlsx.write(subjectRow, subcol++, count, dataFormat);
+            }
+
+            xlsx.write(subjectRow, subcol++, total, headerFormat);
+            xlsx.write(subjectRow, subcol++, QString::number(item.av_marks, 'f', 3), headerFormat);
+            xlsx.write(subjectRow, subcol++, QString::number(item.av_pts, 'f', 3), headerFormat);
+            xlsx.write(subjectRow, subcol, GetGrade(item.av_pts), headerFormat);
+            subjectRow++;
+        }
+
+        // best three learners per subject handling ties also
+        // Create A new sheet
+        xlsx.addSheet("Subjects top");
+        xlsx.selectSheet("Subjects top");
+
+        int studentRow = 2;
+        int MaxNameLength = 1;
+        for (auto it = data.bestscorers.begin(); it != data.bestscorers.end(); ++it)
+        {
+            const auto &subject = it.key();
+            const auto &learners = it.value();
+            // Header for subject
+            studentRow += 2;
+            xlsx.mergeCells(QXlsx::CellRange(studentRow, 1, studentRow, 7));
+            xlsx.write(studentRow, 1, subject + " Highest Scorers", headerFormat);
+
+            int rank = 1;
+            studentRow += 1;
+            xlsx.write(studentRow, 2, "ADM", headerFormat);
+            xlsx.write(studentRow, 3, "GND", headerFormat);
+            xlsx.write(studentRow, 4, "NAME", headerFormat);
+            xlsx.write(studentRow, 5, "MRKS", headerFormat);
+            xlsx.write(studentRow, 6, "LVL", headerFormat);
+            xlsx.write(studentRow, 7, "RANK", headerFormat);
+            studentRow += 1;
+            for (int i = 0; i < learners.size(); ++i)
+            {
+                auto item = learners[i];
+                MaxNameLength = std::max(MaxNameLength, static_cast<int>(item.name.length()));
+
+                if (i >= 3 && item.marks < learners[i - 1].marks)
+                    break;
+
+                if (i > 0 && item.marks != learners[i - 1].marks)
+                {
+                    rank++;
+                }
+                xlsx.write(studentRow, 2, item.adm, dataFormat);
+                xlsx.write(studentRow, 3, (item.gender == "Male") ? "M" : "F", dataFormat);
+                xlsx.write(studentRow, 4, item.name, textFormat);
+                xlsx.write(studentRow, 5, item.marks, dataFormat);
+                xlsx.write(studentRow, 6, item.level, dataFormat);
+                xlsx.write(studentRow, 7, rank, dataFormat);
+                studentRow++;
+            }
+            xlsx.setColumnWidth(4, MaxNameLength + 5);
+        }
 }
 int SchoolApp::GetGradePoint(const QString &grade, const double &count)
 {
-    if (grade == "A")
-        return count * 12;
-    else if (grade == "A-")
-        return count * 11;
-    else if (grade == "B+")
-        return count * 10;
-    else if (grade == "B")
-        return count * 9;
-    else if (grade == "B-")
-        return count * 8;
-    else if (grade == "C+")
-        return count * 7;
-    else if (grade == "C")
-        return count * 6;
-    else if (grade == "C-")
-        return count * 5;
-    else if (grade == "D+")
-        return count * 4;
-    else if (grade == "D")
-        return count * 3;
-    else if (grade == "D-")
-        return count * 2;
-    else if (grade == "E")
-        return count * 1;
-    else if (grade == "EE1")
-        return count * 8;
-    else if (grade == "EE2")
-        return count * 7;
-    else if (grade == "ME1")
-        return count * 6;
-    else if (grade == "ME2")
-        return count * 5;
-    else if (grade == "AE1")
-        return count * 4;
-    else if (grade == "AE2")
-        return count * 3;
-    else if (grade == "BE1")
-        return count * 2;
-    else if (grade == "BE2")
-        return count * 1;
-    else
-        return 0;
+        if (grade == "A")
+            return count * 12;
+        else if (grade == "A-")
+            return count * 11;
+        else if (grade == "B+")
+            return count * 10;
+        else if (grade == "B")
+            return count * 9;
+        else if (grade == "B-")
+            return count * 8;
+        else if (grade == "C+")
+            return count * 7;
+        else if (grade == "C")
+            return count * 6;
+        else if (grade == "C-")
+            return count * 5;
+        else if (grade == "D+")
+            return count * 4;
+        else if (grade == "D")
+            return count * 3;
+        else if (grade == "D-")
+            return count * 2;
+        else if (grade == "E")
+            return count * 1;
+        else if (grade == "EE1")
+            return count * 8;
+        else if (grade == "EE2")
+            return count * 7;
+        else if (grade == "ME1")
+            return count * 6;
+        else if (grade == "ME2")
+            return count * 5;
+        else if (grade == "AE1")
+            return count * 4;
+        else if (grade == "AE2")
+            return count * 3;
+        else if (grade == "BE1")
+            return count * 2;
+        else if (grade == "BE2")
+            return count * 1;
+        else
+            return 0;
 }
 QString SchoolApp::resolveSavePath(const QString &filename)
 {
 #ifdef Q_OS_ANDROID
-    return QFileDialog::getSaveFileName(nullptr, "Save Merit List", filename, "Excel Files(*.xlsx)");
+        return QFileDialog::getSaveFileName(nullptr, "Save Merit List", filename, "Excel Files(*.xlsx)");
 #else
-    QString downloadDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    return QDir(downloadDir).filePath(filename);
+        QString downloadDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        return QDir(downloadDir).filePath(filename);
 
 #endif
 }
 void SchoolApp::SetupMeritPage()
 {
-    meritpage = new QWidget();
-    QVBoxLayout *vmeritlayout = new QVBoxLayout(meritpage);
-    vmeritlayout->setContentsMargins(0, 0, 0, 0);
+        meritpage = new QWidget();
+        QVBoxLayout *vmeritlayout = new QVBoxLayout(meritpage);
+        vmeritlayout->setContentsMargins(0, 0, 0, 0);
 
-    merittable = new QTableView(meritpage);
-    merittable->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    merittable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    merittable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    merittable->setAlternatingRowColors(true);
+        merittable = new QTableView(meritpage);
+        merittable->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        merittable->setSelectionBehavior(QAbstractItemView::SelectRows);
+        merittable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        merittable->setAlternatingRowColors(true);
 
-    QPushButton *exportbtn = new QPushButton("Download As Excel.");
-    QPushButton *backbtn = new QPushButton("back");
-    auto *hboxlayout = new QHBoxLayout();
-    hboxlayout->addWidget(backbtn);
-    hboxlayout->addWidget(exportbtn);
+        QPushButton *exportbtn = new QPushButton("Download As Excel.");
+        QPushButton *backbtn = new QPushButton("back");
+        auto *hboxlayout = new QHBoxLayout();
+        hboxlayout->addWidget(backbtn);
+        hboxlayout->addWidget(exportbtn);
 
-    vmeritlayout->addWidget(merittable);
-    vmeritlayout->addLayout(hboxlayout);
-    connect(backbtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(homepage); });
-    connect(exportbtn, &QPushButton::clicked, this, [this]()
-            {
+        vmeritlayout->addWidget(merittable);
+        vmeritlayout->addLayout(hboxlayout);
+        connect(backbtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(homepage); });
+        connect(exportbtn, &QPushButton::clicked, this, [this]()
+                {
         MeritListModel* model=static_cast<MeritListModel*>(merittable->model());
         if(!model||model->rowCount()==0){
             QMessageBox::warning(this,"No data","No data available to export.");
@@ -5254,7 +5800,7 @@ void SchoolApp::SetupMeritPage()
         }
         QString excel_name=QString::fromStdString(model->getCurrentGrade().name()+"|"+model->getExamName());
         exporttoExcel(model,excel_name); });
-    meritpage->setStyleSheet(R"(
+        meritpage->setStyleSheet(R"(
         QWidget {
             background-color: #f0f2f5;
             color: #0a0a0a;
@@ -5295,8 +5841,8 @@ void SchoolApp::SetupMeritPage()
 }
 void SchoolApp::SetupLoginPage()
 {
-    loginPage = new QWidget();
-    loginPage->setStyleSheet(R"(
+        loginPage = new QWidget();
+        loginPage->setStyleSheet(R"(
         QWidget {
             background-color: #b6babb;
         }
@@ -5321,76 +5867,76 @@ void SchoolApp::SetupLoginPage()
         }
     )");
 
-    QVBoxLayout *vloginlayout = new QVBoxLayout(loginPage);
-    vloginlayout->setContentsMargins(50, 80, 50, 50);
-    vloginlayout->setSpacing(16);
+        QVBoxLayout *vloginlayout = new QVBoxLayout(loginPage);
+        vloginlayout->setContentsMargins(50, 80, 50, 50);
+        vloginlayout->setSpacing(16);
 
-    auto *title = new QLabel("NYOL Exam Manager", loginPage);
-    title->setAlignment(Qt::AlignCenter);
-    title->setStyleSheet("font-size: 24px; font-weight: bold; color: #2c3e50;");
+        auto *title = new QLabel("NYOL Exam Manager", loginPage);
+        title->setAlignment(Qt::AlignCenter);
+        title->setStyleSheet("font-size: 24px; font-weight: bold; color: #2c3e50;");
 
-    QLabel *usernameLabel = new QLabel("Enter UserName:");
-    loginUserNameEdit = new QLineEdit();
-    loginUserNameEdit->setPlaceholderText("username@nyol");
-    loginUserNameEdit->setMaximumWidth(300);
+        QLabel *usernameLabel = new QLabel("Enter UserName:");
+        loginUserNameEdit = new QLineEdit();
+        loginUserNameEdit->setPlaceholderText("username@nyol");
+        loginUserNameEdit->setMaximumWidth(300);
 
-    loginPasswordEdit = new QLineEdit();
-    loginPasswordEdit->setPlaceholderText("Password");
-    loginPasswordEdit->setEchoMode(QLineEdit::Password);
-    loginPasswordEdit->setMaximumWidth(300);
+        loginPasswordEdit = new QLineEdit();
+        loginPasswordEdit->setPlaceholderText("Password");
+        loginPasswordEdit->setEchoMode(QLineEdit::Password);
+        loginPasswordEdit->setMaximumWidth(300);
 
-    loginButton = new QPushButton("Login");
-    loginButton->setMaximumWidth(100);
+        loginButton = new QPushButton("Login");
+        loginButton->setMaximumWidth(100);
 
-    loginStatusLabel = new QLabel();
-    loginStatusLabel->setWordWrap(true);
-    loginStatusLabel->setAlignment(Qt::AlignCenter);
-    loginStatusLabel->setStyleSheet("color: #e74c3c; min-height: 40px;");
+        loginStatusLabel = new QLabel();
+        loginStatusLabel->setWordWrap(true);
+        loginStatusLabel->setAlignment(Qt::AlignCenter);
+        loginStatusLabel->setStyleSheet("color: #e74c3c; min-height: 40px;");
 
-    auto *resetbtn = new QPushButton("forgot password?");
+        auto *resetbtn = new QPushButton("forgot password?");
 
-    vloginlayout->addStretch(1);
-    vloginlayout->addWidget(title);
-    vloginlayout->addSpacing(30);
-    vloginlayout->addWidget(usernameLabel, 0, Qt::AlignHCenter);
-    vloginlayout->addWidget(loginUserNameEdit, 0, Qt::AlignHCenter);
-    vloginlayout->addSpacing(12);
-    vloginlayout->addWidget(new QLabel("Password:"), 0, Qt::AlignHCenter);
-    vloginlayout->addWidget(loginPasswordEdit, 0, Qt::AlignHCenter);
-    vloginlayout->addSpacing(20);
-    vloginlayout->addWidget(loginButton, 0, Qt::AlignHCenter);
-    vloginlayout->addWidget(resetbtn, 0, Qt::AlignHCenter);
-    vloginlayout->addWidget(loginStatusLabel, 0, Qt::AlignHCenter);
-    vloginlayout->addStretch(2);
+        vloginlayout->addStretch(1);
+        vloginlayout->addWidget(title);
+        vloginlayout->addSpacing(30);
+        vloginlayout->addWidget(usernameLabel, 0, Qt::AlignHCenter);
+        vloginlayout->addWidget(loginUserNameEdit, 0, Qt::AlignHCenter);
+        vloginlayout->addSpacing(12);
+        vloginlayout->addWidget(new QLabel("Password:"), 0, Qt::AlignHCenter);
+        vloginlayout->addWidget(loginPasswordEdit, 0, Qt::AlignHCenter);
+        vloginlayout->addSpacing(20);
+        vloginlayout->addWidget(loginButton, 0, Qt::AlignHCenter);
+        vloginlayout->addWidget(resetbtn, 0, Qt::AlignHCenter);
+        vloginlayout->addWidget(loginStatusLabel, 0, Qt::AlignHCenter);
+        vloginlayout->addStretch(2);
 
-    SetupResetPasswordPage();
-    stack->addWidget(resetpasswordpage);
+        SetupResetPasswordPage();
+        stack->addWidget(resetpasswordpage);
 
-    connect(loginButton, &QPushButton::clicked, this, &SchoolApp::tryLogin);
-    connect(loginPasswordEdit, &QLineEdit::returnPressed, this, &SchoolApp::tryLogin);
-    connect(loginUserNameEdit, &QLineEdit::returnPressed, this, &SchoolApp::tryLogin);
-    connect(resetbtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(resetpasswordpage); });
+        connect(loginButton, &QPushButton::clicked, this, &SchoolApp::tryLogin);
+        connect(loginPasswordEdit, &QLineEdit::returnPressed, this, &SchoolApp::tryLogin);
+        connect(loginUserNameEdit, &QLineEdit::returnPressed, this, &SchoolApp::tryLogin);
+        connect(resetbtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(resetpasswordpage); });
 }
 void SchoolApp::tryLogin()
 {
-    loginStatusLabel->clear();
-    loginButton->setEnabled(false);
-    loginStatusLabel->setText("Connecting...");
+        loginStatusLabel->clear();
+        loginButton->setEnabled(false);
+        loginStatusLabel->setText("Connecting...");
 
-    std::string username = loginUserNameEdit->text().trimmed().toStdString();
-    std::string password = loginPasswordEdit->text().toStdString();
-    if (username.empty() || password.empty())
-    {
-        loginStatusLabel->setText("Please Enter Username and Password!");
-        loginButton->setEnabled(true);
-        return;
-    }
-    size_t pos = username.find('@');
-    std::string s_id = username.substr(pos + 1);
+        std::string username = loginUserNameEdit->text().trimmed().toStdString();
+        std::string password = loginPasswordEdit->text().toStdString();
+        if (username.empty() || password.empty())
+        {
+            loginStatusLabel->setText("Please Enter Username and Password!");
+            loginButton->setEnabled(true);
+            return;
+        }
+        size_t pos = username.find('@');
+        std::string s_id = username.substr(pos + 1);
 
-    QFuture<void> future = QtConcurrent::run([this, username, s_id, password]()
-                                             {
+        QFuture<void> future = QtConcurrent::run([this, username, s_id, password]()
+                                                 {
         try{            
             School::Teacher teacher=client.TeacherLogin(username,password);
             School::school details=FetchSchoolDetails(s_id);
@@ -5439,7 +5985,7 @@ void SchoolApp::tryLogin()
         }
         catch(const std::runtime_error& e){
             QMetaObject::invokeMethod(this,[this,msg=QString::fromStdString(e.what())](){
-                if(msg.contains("Network is unreachable")||msg.contains("no route to host")||msg.contains("timed out")||msg.contains("13")){
+                if(msg.contains("Network is unreachable")||msg.contains("no route to host")||msg.contains("timed out")){
                     loginStatusLabel->setText("Login failed: Network error. Please check your internet connection.");
                     loginButton->setEnabled(true);
                     return;
@@ -5452,7 +5998,7 @@ void SchoolApp::tryLogin()
                  loginButton->setEnabled(true);
                 }
                 else{
-                    loginStatusLabel->setText("Login failed: " + msg);
+                    loginStatusLabel->setText("Failed: " + msg);
                 loginButton->setEnabled(true);
                 }
             },Qt::QueuedConnection);
@@ -5469,56 +6015,56 @@ void SchoolApp::tryLogin()
                 loginButton->setEnabled(true);
             },Qt::QueuedConnection);
         } });
-    QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
-    QPointer<QFutureWatcher<void>> safewatcher(watcher);
-    connect(watcher, &QFutureWatcher<void>::finished, this, [this, safewatcher]()
-            {
+        QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
+        QPointer<QFutureWatcher<void>> safewatcher(watcher);
+        connect(watcher, &QFutureWatcher<void>::finished, this, [this, safewatcher]()
+                {
         if(!safewatcher)return;
         safewatcher->deleteLater(); });
-    watcher->setFuture(future);
+        watcher->setFuture(future);
 }
 void SchoolApp::buildMainUi()
 {
-    if (isMainUiBuilt)
-        return;
-    isMainUiBuilt = true;
+        if (isMainUiBuilt)
+            return;
+        isMainUiBuilt = true;
 
-    teachermodel = new TeacherModel(this);
-    grademodel = new GradeModel(this);
-    exammodel = new ExamListModel(this);
-    studentlist = new StudentModel(this);
-    schoolmodel = new SchoolModel(this);
-    subjectmodel = new SubjectModel(this, school_details.category.toStdString());
+        teachermodel = new TeacherModel(this);
+        grademodel = new GradeModel(this);
+        exammodel = new ExamListModel(this);
+        studentlist = new StudentModel(this);
+        schoolmodel = new SchoolModel(this);
+        subjectmodel = new SubjectModel(this, school_details.category.toStdString());
 
-    central = new QWidget();
-    QVBoxLayout *mainlayout = new QVBoxLayout(central);
-    mainlayout->setContentsMargins(0, 0, 0, 0);
-    mainlayout->setSpacing(0);
-    // Top bar
-    topBar = new QWidget(central);
-    topBar->setMaximumHeight(50);
-    topBar->setStyleSheet("background: #2c3e50; color: white; padding: 8px;");
-    auto *toplayout = new QHBoxLayout(topBar);
-    toplayout->addWidget(new QLabel(QString("Logged in: " + currentUser.teachername)));
-    mainlayout->addWidget(topBar);
-    QPushButton *schoolinfoBtn = new QPushButton("School Info");
-    schoolinfoBtn->setStyleSheet("background-color: #2980b9; color: white; padding: 6px 12px; border: none; border-radius: 6px;");
-    toplayout->addStretch();
-    toplayout->addWidget(schoolinfoBtn);
+        central = new QWidget();
+        QVBoxLayout *mainlayout = new QVBoxLayout(central);
+        mainlayout->setContentsMargins(0, 0, 0, 0);
+        mainlayout->setSpacing(0);
+        // Top bar
+        topBar = new QWidget(central);
+        topBar->setMaximumHeight(50);
+        topBar->setStyleSheet("background: #2c3e50; color: white; padding: 8px;");
+        auto *toplayout = new QHBoxLayout(topBar);
+        toplayout->addWidget(new QLabel(QString("Logged in: " + currentUser.teachername)));
+        mainlayout->addWidget(topBar);
+        QPushButton *schoolinfoBtn = new QPushButton("School Info");
+        schoolinfoBtn->setStyleSheet("background-color: #2980b9; color: white; padding: 6px 12px; border: none; border-radius: 6px;");
+        toplayout->addStretch();
+        toplayout->addWidget(schoolinfoBtn);
 
-    connect(schoolinfoBtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(schoolpage); });
+        connect(schoolinfoBtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(schoolpage); });
 
-    MainScroll = new QScrollArea(central);
-    MainScroll->setWidgetResizable(true);
-    stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    MainScroll->setWidget(stack);
-    mainlayout->addWidget(MainScroll, 1);
-    QScroller::grabGesture(MainScroll->viewport(), QScroller::TouchGesture);
+        MainScroll = new QScrollArea(central);
+        MainScroll->setWidgetResizable(true);
+        stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        MainScroll->setWidget(stack);
+        mainlayout->addWidget(MainScroll, 1);
+        QScroller::grabGesture(MainScroll->viewport(), QScroller::TouchGesture);
 
-    // BottomBar
-    bottomBar = new QWidget(central);
-    bottomBar->setStyleSheet(R"(
+        // BottomBar
+        bottomBar = new QWidget(central);
+        bottomBar->setStyleSheet(R"(
         QPushButton {
             background-color: #1e88e5;
             color: white;
@@ -5536,86 +6082,86 @@ void SchoolApp::buildMainUi()
         }
     )");
 
-    bottomBar->setMaximumHeight(45);
-    mainlayout->addWidget(bottomBar);
+        bottomBar->setMaximumHeight(45);
+        mainlayout->addWidget(bottomBar);
 
-    auto *hbottomlayout = new QHBoxLayout(bottomBar);
-    QPushButton *homeBtn = new QPushButton("Home");
-    QPushButton *logoutbtn = new QPushButton("Logout");
-    QPushButton *developerbtn = new QPushButton("developer");
-    QPushButton *addscorebtn = new QPushButton("My classes");
-    QPushButton *rptbtn = new QPushButton("Learne's report");
-    hbottomlayout->addWidget(homeBtn);
-    hbottomlayout->addStretch();
-    hbottomlayout->addWidget(addscorebtn);
-    hbottomlayout->addStretch();
-    if (currentUser.role == "DEVELOPER")
-    {
-        hbottomlayout->addWidget(developerbtn);
+        auto *hbottomlayout = new QHBoxLayout(bottomBar);
+        QPushButton *homeBtn = new QPushButton("Home");
+        QPushButton *logoutbtn = new QPushButton("Logout");
+        QPushButton *developerbtn = new QPushButton("developer");
+        QPushButton *addscorebtn = new QPushButton("My classes");
+        QPushButton *rptbtn = new QPushButton("Learne's report");
+        hbottomlayout->addWidget(homeBtn);
         hbottomlayout->addStretch();
-    }
-    if (!isStatusActive())
-    {
-        rptbtn->setEnabled(false);
-    }
-    hbottomlayout->addWidget(rptbtn);
-    hbottomlayout->addStretch();
-    hbottomlayout->addWidget(logoutbtn);
-    builddeveloperpage();
+        hbottomlayout->addWidget(addscorebtn);
+        hbottomlayout->addStretch();
+        if (currentUser.role == "DEVELOPER")
+        {
+            hbottomlayout->addWidget(developerbtn);
+            hbottomlayout->addStretch();
+        }
+        if (!isStatusActive())
+        {
+            rptbtn->setEnabled(false);
+        }
+        hbottomlayout->addWidget(rptbtn);
+        hbottomlayout->addStretch();
+        hbottomlayout->addWidget(logoutbtn);
+        builddeveloperpage();
 
-    connect(homeBtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(homepage); });
+        connect(homeBtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(homepage); });
 
-    connect(addscorebtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(mygradepage); });
-    connect(rptbtn, &QPushButton::clicked, this, [this]()
-            { if(!isStatusActive())return;
+        connect(addscorebtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(mygradepage); });
+        connect(rptbtn, &QPushButton::clicked, this, [this]()
+                { if(!isStatusActive())return;
                 stack->setCurrentWidget(reportformpage); });
-    connect(developerbtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(developerpage); });
+        connect(developerbtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(developerpage); });
 
-    // pages
-    SetupMeritPage();
-    SetupHomePage();
+        // pages
+        SetupMeritPage();
+        SetupHomePage();
 
-    stack->addWidget(homepage);
-    stack->addWidget(meritpage);
-    stack->setCurrentWidget(homepage);
-    if (currentUser.role == "DEVELOPER")
-    {
-        stack->addWidget(developerpage);
-    }
-    connect(logoutbtn, &QPushButton::clicked, this, &SchoolApp::Logout);
-    setCentralWidget(central);
+        stack->addWidget(homepage);
+        stack->addWidget(meritpage);
+        stack->setCurrentWidget(homepage);
+        if (currentUser.role == "DEVELOPER")
+        {
+            stack->addWidget(developerpage);
+        }
+        connect(logoutbtn, &QPushButton::clicked, this, &SchoolApp::Logout);
+        setCentralWidget(central);
 }
 void SchoolApp::Logout()
 {
-    currentUser = {};
-    loginStatusLabel->clear();
-    isMainUiBuilt = false;
-    delete teachermodel;
-    teachermodel = nullptr;
-    delete grademodel;
-    grademodel = nullptr;
-    delete exammodel;
-    exammodel = nullptr;
-    delete subjectmodel;
-    subjectmodel = nullptr;
+        currentUser = {};
+        loginStatusLabel->clear();
+        isMainUiBuilt = false;
+        delete teachermodel;
+        teachermodel = nullptr;
+        delete grademodel;
+        grademodel = nullptr;
+        delete exammodel;
+        exammodel = nullptr;
+        delete subjectmodel;
+        subjectmodel = nullptr;
 
-    QWidget *old = takeCentralWidget();
+        QWidget *old = takeCentralWidget();
 
-    stack->setParent(this);
-    setCentralWidget(stack);
-    stack->setCurrentWidget(loginPage);
-    if (old)
-        old->deleteLater();
-    studegrademodels.clear();
-    resize(500, 400);
-    central = nullptr;
+        stack->setParent(this);
+        setCentralWidget(stack);
+        stack->setCurrentWidget(loginPage);
+        if (old)
+            old->deleteLater();
+        studegrademodels.clear();
+        resize(500, 400);
+        central = nullptr;
 }
 QString SchoolApp::setpagestyle()
 {
-    return R"(
+        return R"(
         QWidget {
             background-color: #f4f4f8;
             color: #e0e0e0;
@@ -5710,8 +6256,8 @@ QString SchoolApp::setpagestyle()
 }
 void SchoolApp::SetupResetPasswordPage()
 {
-    resetpasswordpage = new QWidget();
-    resetpasswordpage->setStyleSheet(R"(
+        resetpasswordpage = new QWidget();
+        resetpasswordpage->setStyleSheet(R"(
         QWidget {
             background-color: #b6babb;
         }
@@ -5736,56 +6282,56 @@ void SchoolApp::SetupResetPasswordPage()
         }
     )");
 
-    QVBoxLayout *vlayout = new QVBoxLayout(resetpasswordpage);
-    vlayout->setContentsMargins(50, 80, 50, 50);
-    vlayout->setSpacing(16);
-    auto *title = new QLabel("Reset Password", resetpasswordpage);
-    title->setAlignment(Qt::AlignCenter);
-    title->setStyleSheet("font-size: 24px; font-weight: bold; color: #2c3e50;");
+        QVBoxLayout *vlayout = new QVBoxLayout(resetpasswordpage);
+        vlayout->setContentsMargins(50, 80, 50, 50);
+        vlayout->setSpacing(16);
+        auto *title = new QLabel("Reset Password", resetpasswordpage);
+        title->setAlignment(Qt::AlignCenter);
+        title->setStyleSheet("font-size: 24px; font-weight: bold; color: #2c3e50;");
 
-    QLabel *userlabel = new QLabel("Enter your username:", resetpasswordpage);
-    QLineEdit *usernameedit = new QLineEdit(resetpasswordpage);
-    usernameedit->setPlaceholderText("username@nyol");
-    usernameedit->setMaximumWidth(200);
+        QLabel *userlabel = new QLabel("Enter your username:", resetpasswordpage);
+        QLineEdit *usernameedit = new QLineEdit(resetpasswordpage);
+        usernameedit->setPlaceholderText("username@nyol");
+        usernameedit->setMaximumWidth(200);
 
-    QLabel *newpasslabel1 = new QLabel("Enter new password:", resetpasswordpage);
-    QLineEdit *newpassedit1 = new QLineEdit(resetpasswordpage);
-    newpassedit1->setPlaceholderText("New Password");
-    newpassedit1->setEchoMode(QLineEdit::Password);
-    newpassedit1->setMaximumWidth(200);
-    QLabel *newpasslabel2 = new QLabel("Confirm new password:", resetpasswordpage);
-    QLineEdit *newpassedit2 = new QLineEdit(resetpasswordpage);
-    newpassedit2->setPlaceholderText("Confirm New Password");
-    newpassedit2->setEchoMode(QLineEdit::Password);
-    newpassedit2->setMaximumWidth(200);
-    QPushButton *resetbtn = new QPushButton("Reset Password", resetpasswordpage);
-    QPushButton *backbtn = new QPushButton("Back to Login", resetpasswordpage);
-    resetbtn->setMaximumWidth(150);
-    backbtn->setMaximumWidth(150);
-    QLabel *statuslabel = new QLabel(resetpasswordpage);
-    statuslabel->setAlignment(Qt::AlignCenter);
-    statuslabel->setStyleSheet("color: #e74c3c; min-height: 40px;");
+        QLabel *newpasslabel1 = new QLabel("Enter new password:", resetpasswordpage);
+        QLineEdit *newpassedit1 = new QLineEdit(resetpasswordpage);
+        newpassedit1->setPlaceholderText("New Password");
+        newpassedit1->setEchoMode(QLineEdit::Password);
+        newpassedit1->setMaximumWidth(200);
+        QLabel *newpasslabel2 = new QLabel("Confirm new password:", resetpasswordpage);
+        QLineEdit *newpassedit2 = new QLineEdit(resetpasswordpage);
+        newpassedit2->setPlaceholderText("Confirm New Password");
+        newpassedit2->setEchoMode(QLineEdit::Password);
+        newpassedit2->setMaximumWidth(200);
+        QPushButton *resetbtn = new QPushButton("Reset Password", resetpasswordpage);
+        QPushButton *backbtn = new QPushButton("Back to Login", resetpasswordpage);
+        resetbtn->setMaximumWidth(150);
+        backbtn->setMaximumWidth(150);
+        QLabel *statuslabel = new QLabel(resetpasswordpage);
+        statuslabel->setAlignment(Qt::AlignCenter);
+        statuslabel->setStyleSheet("color: #e74c3c; min-height: 40px;");
 
-    vlayout->addWidget(title);
-    vlayout->addSpacing(20);
-    vlayout->addWidget(userlabel, 0, Qt::AlignHCenter);
-    vlayout->addWidget(usernameedit, 0, Qt::AlignHCenter);
-    vlayout->addSpacing(12);
-    vlayout->addWidget(newpasslabel1, 0, Qt::AlignHCenter);
-    vlayout->addWidget(newpassedit1, 0, Qt::AlignHCenter);
-    vlayout->addSpacing(12);
-    vlayout->addWidget(newpasslabel2, 0, Qt::AlignHCenter);
-    vlayout->addWidget(newpassedit2, 0, Qt::AlignHCenter);
-    vlayout->addSpacing(20);
-    vlayout->addWidget(resetbtn, 0, Qt::AlignHCenter);
-    vlayout->addWidget(backbtn, 0, Qt::AlignHCenter);
-    vlayout->addWidget(statuslabel, 0, Qt::AlignHCenter);
+        vlayout->addWidget(title);
+        vlayout->addSpacing(20);
+        vlayout->addWidget(userlabel, 0, Qt::AlignHCenter);
+        vlayout->addWidget(usernameedit, 0, Qt::AlignHCenter);
+        vlayout->addSpacing(12);
+        vlayout->addWidget(newpasslabel1, 0, Qt::AlignHCenter);
+        vlayout->addWidget(newpassedit1, 0, Qt::AlignHCenter);
+        vlayout->addSpacing(12);
+        vlayout->addWidget(newpasslabel2, 0, Qt::AlignHCenter);
+        vlayout->addWidget(newpassedit2, 0, Qt::AlignHCenter);
+        vlayout->addSpacing(20);
+        vlayout->addWidget(resetbtn, 0, Qt::AlignHCenter);
+        vlayout->addWidget(backbtn, 0, Qt::AlignHCenter);
+        vlayout->addWidget(statuslabel, 0, Qt::AlignHCenter);
 
-    connect(backbtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(loginPage); });
+        connect(backbtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(loginPage); });
 
-    connect(resetbtn, &QPushButton::clicked, this, [this, usernameedit, resetbtn, newpassedit1, newpassedit2, statuslabel]()
-            {
+        connect(resetbtn, &QPushButton::clicked, this, [this, usernameedit, resetbtn, newpassedit1, newpassedit2, statuslabel]()
+                {
         statuslabel->clear();
         resetbtn->setEnabled(false);
 
@@ -5864,75 +6410,76 @@ void SchoolApp::SetupResetPasswordPage()
 }
 void SchoolApp::buildreportformpage()
 {
-    reportformpage = new QWidget();
+        reportformpage = new QWidget();
 
-    reportformpage->setStyleSheet(setpagestyle());
-    auto *vreportlayout = new QVBoxLayout(reportformpage);
+        reportformpage->setStyleSheet(setpagestyle());
+        auto *vreportlayout = new QVBoxLayout(reportformpage);
 
-    QLabel *title = new QLabel("View and download the assessment report for every learner.");
-    title->setMaximumHeight(50);
+        QLabel *title = new QLabel("View and download the assessment report for every learner.");
+        title->setMaximumHeight(50);
 
-    QLabel *grdlabel = new QLabel("Select the grade:");
-    QComboBox *gradeselect = new QComboBox();
-    gradeselect->setMaximumWidth(200);
-    gradeselect->setModel(grademodel);
-    auto *hgradebox = new QHBoxLayout();
-    hgradebox->addWidget(grdlabel);
-    hgradebox->addWidget(gradeselect);
-    hgradebox->addStretch();
+        QLabel *grdlabel = new QLabel("Select the grade:");
+        QComboBox *gradeselect = new QComboBox();
+        gradeselect->setMaximumWidth(200);
+        gradeselect->setModel(grademodel);
+        auto *hgradebox = new QHBoxLayout();
+        hgradebox->addWidget(grdlabel);
+        hgradebox->addWidget(gradeselect);
+        hgradebox->addStretch();
 
-    QLabel *examlabel = new QLabel("Select the Assesmet");
-    QComboBox *examselect = new QComboBox();
-    examselect->setMaximumWidth(200);
-    examselect->setModel(exammodel);
-    auto *hexambox = new QHBoxLayout();
-    hexambox->addWidget(examlabel);
-    hexambox->addWidget(examselect);
-    hexambox->addStretch();
+        QLabel *examlabel = new QLabel("Select the Assesmet");
+        QComboBox *examselect = new QComboBox();
+        examselect->setMaximumWidth(200);
+        examselect->setModel(exammodel);
+        auto *hexambox = new QHBoxLayout();
+        hexambox->addWidget(examlabel);
+        hexambox->addWidget(examselect);
+        hexambox->addStretch();
 
-    QLabel *onerptlabel = new QLabel("To view individual assessment report enter the UPI/ADM below:");
-    onerptlabel->setMaximumHeight(60);
+        QLabel *onerptlabel = new QLabel("To view individual assessment report enter the UPI/ADM below:");
+        onerptlabel->setMaximumHeight(60);
 
-    auto *hbox = new QHBoxLayout();
-    auto *admlabel = new QLabel("Enter the Learner's ADM/UPI NO:");
-    auto *adminput = new QLineEdit();
-    hbox->addWidget(admlabel);
-    hbox->addWidget(adminput);
-    hbox->addStretch();
-    adminput->setMaximumWidth(100);
-    adminput->setPlaceholderText("J234");
-    QPushButton *loadonebtn = new QPushButton("download");
-    loadonebtn->setMaximumWidth(100);
-    hbox->addWidget(loadonebtn);
-    hbox->addStretch();
+        auto *hbox = new QHBoxLayout();
+        auto *admlabel = new QLabel("Enter the Learner's ADM/UPI NO:");
+        auto *adminput = new QLineEdit();
+        hbox->addWidget(admlabel);
+        hbox->addWidget(adminput);
+        hbox->addStretch();
+        adminput->setMaximumWidth(100);
+        adminput->setPlaceholderText("J234");
+        QPushButton *loadonebtn = new QPushButton("download");
+        loadonebtn->setMaximumWidth(100);
+        hbox->addWidget(loadonebtn);
+        hbox->addStretch();
 
-    QLabel *allrptlabel = new QLabel("To download assessment report for all learners click the button below:");
-    QPushButton *loadallbtn = new QPushButton("Click here to start downloads");
-    allrptlabel->setMaximumHeight(60);
+        QLabel *allrptlabel = new QLabel("To download assessment report for all learners click the button below:");
+        QPushButton *loadallbtn = new QPushButton("Click here to start downloads");
+        allrptlabel->setMaximumHeight(60);
 
-    QPushButton *exitbtn = new QPushButton("Exit");
+        QPushButton *exitbtn = new QPushButton("Exit");
 
-    vreportlayout->addWidget(title);
-    vreportlayout->addLayout(hgradebox);
-    vreportlayout->addLayout(hexambox);
-    vreportlayout->addWidget(onerptlabel);
-    vreportlayout->addLayout(hbox);
-    vreportlayout->addWidget(allrptlabel);
-    vreportlayout->addWidget(loadallbtn);
-    vreportlayout->addWidget(exitbtn);
+        vreportlayout->addWidget(title);
+        vreportlayout->addLayout(hgradebox);
+        vreportlayout->addLayout(hexambox);
+        vreportlayout->addWidget(onerptlabel);
+        vreportlayout->addLayout(hbox);
+        vreportlayout->addWidget(allrptlabel);
+        vreportlayout->addWidget(loadallbtn);
+        vreportlayout->addWidget(exitbtn);
 
-    gradeselect->setCurrentIndex(-1);
-    examselect->setCurrentIndex(-1);
+        gradeselect->setCurrentIndex(-1);
+        examselect->setCurrentIndex(-1);
 
-    connect(exitbtn, &QPushButton::clicked, this, [this, adminput, gradeselect, examselect]()
-            {
+        connect(exitbtn, &QPushButton::clicked, this, [this, adminput, gradeselect, examselect]()
+                {
         if(adminput)adminput->clear();
         gradeselect->setCurrentIndex(-1);
         examselect->setCurrentIndex(-1);
         stack->setCurrentWidget(homepage); });
-    connect(loadonebtn, &QPushButton::clicked, this, [this, loadonebtn, adminput, gradeselect, examselect]()
-            {
+        connect(loadonebtn, &QPushButton::clicked, this, [this, loadonebtn, loadallbtn, adminput, gradeselect, examselect]()
+                {
                 loadonebtn->setEnabled(false);
+                loadallbtn->setEnabled(false);
                 QString adm = adminput->text().trimmed();
                 std::string assmnt = examselect->currentText().toStdString();
                 MeritListModel *studentmodel = new MeritListModel(this,school_details.category.toStdString());
@@ -5953,30 +6500,76 @@ void SchoolApp::buildreportformpage()
                     return;
                 }
                 bool full = false;
+                bool combined=false;
+                std::vector<School::exam_weight>exams_to_combine={};
                 Return_Grade grd = grademodel->getGradeAt(grdidx);
                 studentmodel->setGrade(grd);
                 for (const auto &ex : grd.exams())
                 {
                     if (ex.exam_name() == assmnt)
                     {
+                        combined=ex.combined_exam();
+                        analysed=ex.analysed();
                         full = ex.full_paper();
-                    }
-                }
-                for (const auto &exa : grd.exams())
-                {
-                    if (assmnt == exa.exam_name() && exa.analysed())
-                    {
-                        analysed = true;
+                        if(ex.combined_exam()){
+                            for(const auto& r:ex.combinedexams()){
+                                School::exam_weight ass;
+                                ass.set_exam_name(r.exam_name());
+                                ass.set_weight(r.weight());
+                                exams_to_combine.push_back(ass);
+                            }
+
+                        }
                         break;
                     }
                 }
+                
                 if (!analysed)
                 {
                     QMessageBox::warning(this, "failed", "reportcard is not available, assessment analysis still pending!");
                     loadonebtn->setEnabled(true);
                     return;
                 }
+                if(combined){
+                    for(auto& c_exam:exams_to_combine){
+                        for(const auto& item:grd.exams()){
+                            if(c_exam.exam_name()==item.exam_name()){
+                                c_exam.set_full_paper(item.full_paper());
+;                            }
+                        }
+                    }
+                }
+
+                TermDates t_dated={};
+                auto term_dates=QMessageBox::question(this,"Term Dates","Would you like to include term dates in the report?",
+                QMessageBox::Yes|QMessageBox::No);
+                if(term_dates==QMessageBox::Yes){
+                    t_dated.closing_date=QInputDialog::getText(this,"Closing Date","Enter the closing date for the term (e.g., 31st Mar 2026):",QLineEdit::Normal,"");
+                    t_dated.start_date=QInputDialog::getText(this,"Opening Date","Enter the opening date for the term (e.g., 1st Jan 2026):",QLineEdit::Normal,"");
+                    t_dated.include_dates=true;
+                }
+                auto rank=QMessageBox::question(this,"Rankings","Would you like to include ranking in the report?",
+                QMessageBox::Yes|QMessageBox::No);
+                if(rank==QMessageBox::Yes){
+                    t_dated.show_rank=true;
+                }
+
+                QProgressDialog *progress =new QProgressDialog("Generating academic report...", QString(), 0, 0, this);
+                progress->setWindowTitle("Please wait");
+                progress->setWindowModality(Qt::ApplicationModal);
+                progress->setCancelButton(nullptr);
+                progress->setMinimumDuration(0);
+                progress->show();
+                
                 LoadStudentsScores(grd.name(), assmnt, studentmodel, full,[=,this](bool success){
+                    if(!success){
+                            progress->close();
+                            progress->deleteLater();
+                            QMessageBox::warning(this,"Failed!","Request failed, try again later!");
+                            loadallbtn->setEnabled(true);
+                            loadonebtn->setEnabled(true);
+                            return;
+                        } 
 
                 int studidx = studentmodel->getindexbyUPI(adm.toStdString());
                 if (studidx < 0)
@@ -5990,19 +6583,23 @@ void SchoolApp::buildreportformpage()
                 Return_Grade updatedgrd=grd;
                 updatedgrd.set_total_learners(total);
 
-                Generate_StudentReport(student, grd, assmnt);
+                Generate_StudentReport(student, updatedgrd, assmnt,t_dated);
+                progress->close();
+                progress->deleteLater();
                 QMessageBox::information(this, "complete", "download is complete");
                 loadonebtn->setEnabled(true);
+                loadallbtn->setEnabled(true);
 
                 if (adminput)adminput->clear();
                 gradeselect->setCurrentIndex(-1);
                 examselect->setCurrentIndex(-1);
-            });
+            },exams_to_combine);
                 return; });
 
-    connect(loadallbtn, &QPushButton::clicked, this, [this, loadallbtn, gradeselect, examselect]()
-            {
+        connect(loadallbtn, &QPushButton::clicked, this, [this, loadallbtn, loadonebtn, gradeselect, examselect]()
+                {
                 loadallbtn->setEnabled(false);
+                loadonebtn->setEnabled(false);
                 std::string assmnt = examselect->currentText().toStdString();
 
                 int grdidx = gradeselect->currentIndex();
@@ -6018,13 +6615,24 @@ void SchoolApp::buildreportformpage()
                 Return_Grade grd = grademodel->getGradeAt(grdidx);
                 bool analysed = false;
                 bool full = false;
+                bool combine=false;
+                std::vector<School::exam_weight>exams_c={};
 
                 for (const auto &exa : grd.exams())
                 {
                     if (assmnt == exa.exam_name() && exa.analysed())
                     {
                         analysed = true;
+                        combine=exa.combined_exam();
                         full = exa.full_paper();
+                        if(exa.combined_exam()){
+                            for(const auto& item:exa.combinedexams()){
+                                School::exam_weight assess;
+                                assess.set_exam_name(item.exam_name());
+                                assess.set_weight(item.weight());
+                                exams_c.push_back(assess);
+                            }
+                        }
                         break;
                     }
                 }
@@ -6035,6 +6643,28 @@ void SchoolApp::buildreportformpage()
 
                     loadallbtn->setEnabled(true);
                     return;
+                }
+                if(combine){
+                    for(auto& element:exams_c){
+                        for(const auto& item:grd.exams()){
+                            if(element.exam_name()==item.exam_name()){
+                                element.set_full_paper(item.full_paper());
+                            }
+                        }
+                    }
+                }
+                TermDates t_dated={};
+                auto term_dates=QMessageBox::question(this,"Term Dates","Would you like to include term dates in the report?",
+                QMessageBox::Yes|QMessageBox::No);
+                if(term_dates==QMessageBox::Yes){
+                    t_dated.closing_date=QInputDialog::getText(this,"Closing Date","Enter the closing date for the term (e.g., 31st Mar 2026):",QLineEdit::Normal,"");
+                    t_dated.start_date=QInputDialog::getText(this,"Opening Date","Enter the opening date for the term (e.g., 1st Jan 2026):",QLineEdit::Normal,"");
+                    t_dated.include_dates=true;
+                }
+                auto rank=QMessageBox::question(this,"Rankings","Would you like to include ranking in the report?",
+                QMessageBox::Yes|QMessageBox::No);
+                if(rank==QMessageBox::Yes){
+                    t_dated.show_rank=true;
                 }
 
                 // Loading dialog
@@ -6055,6 +6685,7 @@ void SchoolApp::buildreportformpage()
                             progress->deleteLater();
                             QMessageBox::warning(this,"Failed!","Failed to load Student scores");
                             loadallbtn->setEnabled(true);
+                            loadonebtn->setEnabled(true);
                             return;
                         }
                         int total = studentmodel->rowCount();
@@ -6074,7 +6705,7 @@ void SchoolApp::buildreportformpage()
                         for (int i = 0; i < total; ++i)
                         {
                             const Studentmerit &student =studentmodel->getStudentAt(i);
-                            Generate_StudentReport(student,updatedGrd,assmnt);
+                            Generate_StudentReport(student,updatedGrd,assmnt,t_dated);
                             count++;
                         }
                         auto result=QString::number(count);
@@ -6082,812 +6713,1019 @@ void SchoolApp::buildreportformpage()
                         progress->deleteLater();
                         QMessageBox::information(this,"Complete","Download complete for "+result+" students");
                          loadallbtn->setEnabled(true);
+                         loadonebtn->setEnabled(true);
 
                         gradeselect->setCurrentIndex(-1);
                         examselect->setCurrentIndex(-1);
-                    }); });
+                    },exams_c); });
 }
 void SchoolApp::adaptiveScreenSize()
 {
 
 #ifdef Q_OS_ANDROID
-    this->showMaximized();
+        this->showMaximized();
 #else
-    QScreen *screen = QGuiApplication::primaryScreen();
-    if (screen)
-    {
-        QRect availgeom = screen->availableGeometry();
-        int w = qRound(availgeom.width() * 0.50);
-        int h = qRound(availgeom.height() * 0.50);
-
-        resize(qMax(w, 600), qMax(h, 500));
-        move(availgeom.center() - frameGeometry().center());
-    }
-    else
-    {
-        resize(600, 500);
-    }
-#endif
-}
-void SchoolApp::Generate_StudentReport(const Studentmerit &student, const Return_Grade &grade, const std::string &exam)
-{
-    QColor headerBg(220, 235, 250);
-    QColor rowAlt(245, 247, 250);
-    QColor border(120, 120, 120);
-    QColor text(40, 40, 40);
-    QColor headerText(30, 58, 95);
-    std::string category = school_details.category.toStdString();
-    QString current_year = QDate::currentDate().toString("yyyy");
-
-    int total_subs = static_cast<int>(grade.subjects_size());
-    int out_of = (total_subs * 100);
-
-    QString reportname = QString::fromStdString(student.name + "_" + exam + "_report.pdf");
-    QString gradename = QString::fromStdString(grade.name());
-    QString grd_category = QString::fromStdString(School::Category_Name(grade.level()));
-
-    auto savepath = reportpdfpath(reportname);
-
-    QPdfWriter pdf(savepath);
-    pdf.setPageSize(QPageSize(QPageSize::A4));
-
-    QPainter painter(&pdf);
-    painter.setRenderHint(QPainter::TextAntialiasing);
-
-    int pageWidth = pdf.width();
-    const int margin = 100;
-
-    /* ======= TITLE ======= */
-    int titleY = 72;
-    painter.setFont(QFont("Arial", 16, QFont::Bold));
-    painter.setPen(QColor(30, 58, 95));
-
-    QFontMetrics fm(painter.font());
-
-    painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, school_details.name);
-    titleY += fm.height() + 10;
-    painter.setFont(QFont("Arial", 13));
-    painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, school_details.address);
-    QFont font("Arial", 12);
-    font.setItalic(true);
-    painter.setFont(font);
-    titleY += fm.height() + 10;
-    painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, "MOTTO: " + school_details.motto);
-    titleY += fm.height() + 10;
-    painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, school_details.email);
-
-    //=========sub header=========
-    int h2y = titleY + 550;
-    painter.setPen(QColor(30, 58, 95));
-    painter.setFont(QFont("Verdana", 14, QFont::Bold));
-    painter.drawRect(margin, h2y, pageWidth - 2 * margin, fm.height());
-    painter.drawText(QRect(margin + 300, h2y, pageWidth - 2 * margin, fm.height() + 20), Qt::AlignCenter,
-                     "LEARNER'S ACADEMIC ASSESSMENT REPORT FORM");
-
-    // ======= STUDENT INFO =======
-
-    int lineHeight = fm.height();
-    int infoY = h2y + 500;
-    painter.setPen(QColor(40, 40, 40));
-    painter.setFont(QFont("Arial", 12));
-
-    painter.drawText(QRect(margin, infoY, pageWidth - 2 * margin, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, "NAME: " + QString::fromStdString(student.name));
-    infoY += lineHeight;
-
-    painter.drawText(QRect(margin, infoY, pageWidth - 2 * margin, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, "GRADE: " + QString::fromStdString(grade.name()));
-    painter.drawText(QRect(margin + 3000, infoY, pageWidth - 2 * margin, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, "ASSMNT: " + QString::fromStdString(exam));
-
-    infoY += lineHeight;
-
-    painter.drawText(QRect(margin, infoY, pageWidth - 2 * margin, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, "ADM NO: " + QString::fromStdString(student.upi));
-    painter.drawText(QRect(margin + 3000, infoY, pageWidth - 2 * margin, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, "YEAR: " + current_year);
-
-    infoY += 2 * lineHeight;
-
-    /* ======= TABLE HEADER ======= */
-    int summaryY = 0;
-    if (school_details.category == "SECONDARY")
-    {
-        int tableY = infoY + 100;
-        const int rowHeight = 350;
-
-        int tableWidth = pageWidth - 2 * margin;
-        int col1 = tableWidth * 0.30;                        // Learning Areas
-        int col2 = tableWidth * 0.10;                        // Scores
-        int col3 = tableWidth * 0.10;                        // Grade
-        int col4 = tableWidth * 0.30;                        // comments
-        int col5 = tableWidth - (col1 + col2 + col3 + col4); // Subject teacher
-        painter.fillRect(margin, tableY, tableWidth, rowHeight, headerBg);
-        // Borders
-        painter.setPen(border);
-        painter.drawRect(margin, tableY, col1, rowHeight);
-        painter.drawRect(margin + col1, tableY, col2, rowHeight);
-        painter.drawRect(margin + col1 + col2, tableY, col3, rowHeight);
-        painter.drawRect(margin + col1 + col2 + col3, tableY, col4, rowHeight);
-        painter.drawRect(margin + col1 + col2 + col3 + col4, tableY, col5, rowHeight);
-
-        // Header text
-        painter.setFont(QFont("Arial", 12, QFont::Bold));
-        painter.setPen(headerText);
-        painter.drawText(QRect(margin + 10, tableY, col1 - 20, rowHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "SUBJECTS");
-        painter.drawText(QRect(margin + col1, tableY, col2, rowHeight),
-                         Qt::AlignCenter | Qt::AlignVCenter, " MARKS");
-        painter.drawText(QRect(margin + col1 + col2, tableY, col3, rowHeight),
-                         Qt::AlignCenter | Qt::AlignVCenter, "GRADE");
-        painter.drawText(QRect(margin + col1 + col2 + col3, tableY, col4, rowHeight),
-                         Qt::AlignCenter | Qt::AlignVCenter, "COMMENTS");
-        painter.drawText(QRect(margin + col1 + col2 + col3 + col4, tableY, col5, rowHeight),
-                         Qt::AlignCenter | Qt::AlignVCenter, "TEACHERS");
-        tableY += rowHeight + 30;
-
-        painter.setFont(QFont("Arial", 11));
-        painter.setPen(text);
-        int currentY = tableY;
-        std::vector<std::pair<int, std::string>> subs_order;
-        std::map<std::string, int> map_subject;
-        map_subject = {{"English", 101}, {"Kiswahili", 102}, {"Mathematics", 121}, {"Biology", 231}, {"Physics", 232}, {"Chemistry", 233}, {"History and Government", 311}, {"Geography", 312}, {"Christian Religious Education", 313}, {"Agriculture", 443}, {"Business Studies", 565}};
-        for (const auto &sub : grade.subjects())
+        QScreen *screen = QGuiApplication::primaryScreen();
+        if (screen)
         {
-            auto it = map_subject.find(sub.subject());
-            if (it != map_subject.end())
-            {
-                subs_order.emplace_back(it->second, sub.subject());
-            }
-        }
-        std::sort(subs_order.begin(), subs_order.end(), [](const auto &a, const auto &b)
-                  { return a.first < b.first; });
-        for (const auto &sub : subs_order)
-        {
-            for (int i = 0; i < static_cast<int>(student.subjects.size()); ++i)
-            {
-                if (student.subjects[i].subject != sub.second)
-                    continue;
-                QColor bg = (i % 2 == 0) ? Qt::white : rowAlt;
-                painter.fillRect(margin, currentY, tableWidth, rowHeight, bg);
-                painter.setPen(border);
+            QRect availgeom = screen->availableGeometry();
+            int w = qRound(availgeom.width() * 0.50);
+            int h = qRound(availgeom.height() * 0.50);
 
-                // Table border
-                painter.drawRect(margin, currentY, col1, rowHeight);
-                painter.drawRect(margin + col1, currentY, col2, rowHeight);
-                painter.drawRect(margin + col1 + col2, currentY, col3, rowHeight);
-                painter.drawRect(margin + col1 + col2 + col3, currentY, col4, rowHeight);
-                painter.drawRect(margin + col1 + col2 + col3 + col4, currentY, col5, rowHeight);
-                painter.setPen(text);
-
-                // subject
-                painter.drawText(QRect(margin + 10, currentY, col1 - 20, rowHeight + 20),
-                                 Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
-                                 QString::fromStdString(student.subjects[i].subject));
-                // marks
-                QString scoreText = (student.subjects[i].marks >= 0) ? QString::number(student.subjects[i].marks) : "";
-                painter.drawText(QRect(margin + col1, currentY, col2, rowHeight + 20),
-                                 Qt::AlignCenter | Qt::AlignVCenter, scoreText);
-                // Grade
-                painter.drawText(QRect(margin + col1 + col2, currentY, col3, rowHeight + 20),
-                                 Qt::AlignCenter | Qt::AlignVCenter, QString::fromStdString(student.subjects[i].level));
-                // Comments
-                painter.drawText(QRect(margin + col1 + col2 + col3, currentY, col4, rowHeight + 20),
-                                 Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
-                                 QString::fromStdString(student.subjects[i].get_level(category)));
-                // Teacher
-                for (const auto &subt : grade.l_areas())
-                {
-                    if (subt.subject() == student.subjects[i].subject)
-                    {
-                        painter.drawText(QRect(margin + col1 + col2 + col3 + col4, currentY, col5, rowHeight + 20),
-                                         Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(subt.teacher_name()));
-                        break;
-                    }
-                }
-                currentY += rowHeight;
-            }
-        }
-
-        // Summary
-        summaryY = currentY + 400;
-        painter.setPen(QColor(34, 139, 34));
-        painter.setFont(QFont("Arial", 11, QFont::Bold));
-        QFontMetrics smfm(painter.font());
-        int txtwidth = smfm.horizontalAdvance("Total Marks: out of " + QString::number(student.total_marks(category)));
-        QString outof = " out of " + QString::number(700);
-        painter.drawText(QRect(margin + 50, summaryY, txtwidth + 1000, lineHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Total Marks: " + QString::number(student.total_marks(category)) + outof);
-        summaryY += 350;
-        // Draw Point
-
-        QString tostr = QString::number(7 * 12);
-        txtwidth = smfm.horizontalAdvance("Points: 64/72");
-        painter.drawText(QRect(margin + 300, summaryY, txtwidth + 2000, lineHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Points: " + QString::number(student.total_points(category)) + " out of " + tostr);
-        summaryY += 350;
-
-        // Draw Average Grade
-        painter.drawText(QRect(margin + 600, summaryY, tableWidth, lineHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Mean Grade: " + QString::fromStdString(student.average_level(category).first));
-        summaryY += 350;
-        // Draw Studnet's Rank
-        painter.drawText(QRect(margin + 1350, summaryY, tableWidth, lineHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Rank: " + QString::number(student.rank) + " out of " + QString::number(grade.total_learners()));
-        summaryY += 400;
-    }
-    else
-    {
-        int tableY = infoY + 100;
-        const int rowHeight = 350;
-
-        int tableWidth = pageWidth - 2 * margin;
-        int col1 = tableWidth * 0.30;                 // Learning Areas
-        int col2 = tableWidth * 0.10;                 // Scores
-        int col3 = tableWidth * 0.30;                 // Level
-        int col4 = tableWidth - (col1 + col2 + col3); // Teacher
-
-        // Header background
-        if (grd_category == "JUNIOR")
-        {
-            painter.fillRect(margin, tableY, tableWidth, rowHeight, headerBg);
+            resize(qMax(w, 600), qMax(h, 500));
+            move(availgeom.center() - frameGeometry().center());
         }
         else
         {
-            painter.fillRect(margin, tableY, margin + col1 + col2 + col3, rowHeight, headerBg);
+            resize(600, 500);
         }
-        // Borders
-        painter.setPen(border);
-        painter.drawRect(margin, tableY, col1, rowHeight);
-        painter.drawRect(margin + col1, tableY, col2, rowHeight);
-        painter.drawRect(margin + col1 + col2, tableY, col3, rowHeight);
-        if (grd_category == "JUNIOR")
+#endif
+}
+void SchoolApp::Generate_StudentReport(const Studentmerit &student, const Return_Grade &grade, const std::string &exam,const TermDates& t_dated)
+{
+        QColor headerBg(220, 235, 250);
+        QColor rowAlt(245, 247, 250);
+        QColor border(120, 120, 120);
+        QColor text(40, 40, 40);
+        QColor headerText(30, 58, 95);
+        std::string category = school_details.category.toStdString();
+        QString current_year = QDate::currentDate().toString("yyyy");
+
+        int total_subs = static_cast<int>(grade.subjects_size());
+        int out_of = (total_subs * 100);
+
+        QString reportname = QString::fromStdString(student.name + "_" + exam + "_report.pdf");
+        QString gradename = QString::fromStdString(grade.name());
+        QString grd_category = QString::fromStdString(School::Category_Name(grade.level()));
+
+        std::string exam1{"ass1"}, exam2{"ass2"};
+        int weight1{}, weight2{};
+        if (!student.combined_subjects.empty())
         {
-            painter.drawRect(margin + col1 + col2 + col3, tableY, col4, rowHeight);
-        }
-
-        // Header text
-        painter.setFont(QFont("Arial", 12, QFont::Bold));
-        painter.setPen(headerText);
-
-        painter.drawText(QRect(margin + 10, tableY, col1 - 20, rowHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Learning Areas");
-
-        painter.drawText(QRect(margin + col1, tableY, col2, rowHeight),
-                         Qt::AlignCenter | Qt::AlignVCenter, "Scores");
-
-        painter.drawText(QRect(margin + col1 + col2, tableY, col3, rowHeight),
-                         Qt::AlignCenter | Qt::AlignVCenter, "Level");
-
-        if (grd_category == "JUNIOR")
-        {
-            painter.drawText(QRect(margin + col1 + col2 + col3, tableY, col4, rowHeight),
-                             Qt::AlignCenter | Qt::AlignVCenter, "Teacher");
-        }
-
-        tableY += rowHeight;
-
-        // TABLE ROWS
-        int colwidth = tableWidth / 3;
-        painter.setFont(QFont("Arial", 10));
-        painter.setPen(text);
-
-        int currentY = tableY;
-
-        for (int i = 0; i < static_cast<int>(student.subjects.size()); ++i)
-        {
-            QColor bg = (i % 2 == 0) ? Qt::white : rowAlt;
-            painter.fillRect(margin, currentY, tableWidth, rowHeight, bg);
-            painter.setPen(border);
-
-            // borders
-            painter.drawRect(margin, currentY, col1, rowHeight);
-            painter.drawRect(margin + col1, currentY, col2, rowHeight);
-            painter.drawRect(margin + col1 + col2, currentY, col3, rowHeight);
-            if (grd_category == "JUNIOR")
+            for (const auto &grd : grade.exams())
             {
-                painter.drawRect(margin + col1 + col2 + col3, currentY, col4, rowHeight);
-            }
-
-            painter.setPen(text);
-
-            // Learning Area
-            painter.drawText(QRect(margin + 10, currentY, col1 - 20, rowHeight),
-                             Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
-                             QString::fromStdString(student.subjects[i].subject));
-
-            // Score
-            QString scoreText = (student.subjects[i].marks >= 0) ? QString::number(student.subjects[i].marks) : "";
-            painter.drawText(QRect(margin + col1, currentY, col2, rowHeight),
-                             Qt::AlignCenter | Qt::AlignVCenter, scoreText);
-
-            // Level
-            painter.drawText(QRect(margin + col1 + col2, currentY, col3, rowHeight),
-                             Qt::AlignLeft | Qt::AlignVCenter,
-                             QString::fromStdString(student.subjects[i].get_level(category)));
-
-            // Teacher
-            if (grd_category == "JUNIOR")
-            {
-                for (const auto &subt : grade.l_areas())
+                if (grd.exam_name() == exam)
                 {
-                    if (subt.subject() == student.subjects[i].subject)
+                    std::vector<std::pair<std::string, int>> temp_exam;
+                    for (const auto &c : grd.combinedexams())
                     {
-                        painter.drawText(QRect(margin + col1 + col2 + col3, currentY, col4, rowHeight),
-                                         Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(subt.teacher_name()));
-                        break;
+                        temp_exam.emplace_back(c.exam_name(), c.weight());
                     }
+                    if (!temp_exam.empty())
+                    {
+                        exam1 = temp_exam[0].first;
+                        weight1 = temp_exam[0].second;
+                        exam2 = temp_exam[1].first;
+                        weight2 = temp_exam[1].second;
+                    }
+                    break;
                 }
             }
-            currentY += rowHeight;
         }
 
-        /* ======= SUMMARY ======= */
-        summaryY = currentY + 400;
-        painter.setPen(QColor(34, 139, 34));
-        painter.setFont(QFont("Arial", 11, QFont::Bold));
-        QFontMetrics smfm(painter.font());
-        int txtwidth = smfm.horizontalAdvance("Total Marks: out of " + QString::number(student.total_marks(category)));
-        QString outof = " out of " + QString::number(out_of);
+        auto savepath = reportpdfpath(reportname);
 
-        painter.drawText(QRect(margin + 50, summaryY, txtwidth + 1000, lineHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Total Marks: " + QString::number(student.total_marks(category)) + outof);
-        summaryY += 350;
+        QPdfWriter pdf(savepath);
+        pdf.setPageSize(QPageSize(QPageSize::A4));
 
-        if (grade.level() == School::Category::JUNIOR)
+        QPainter painter(&pdf);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+
+        int pageWidth = pdf.width();
+        const int margin = 100;
+
+        /* ======= TITLE ======= */
+        int titleY = 72;
+        painter.setFont(QFont("Arial", 16, QFont::Bold));
+        painter.setPen(QColor(30, 58, 95));
+
+        QFontMetrics fm(painter.font());
+
+        painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, school_details.name);
+        titleY += fm.height() + 10;
+        painter.setFont(QFont("Arial", 13));
+        painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, school_details.address);
+        QFont font("Arial", 12);
+        font.setItalic(true);
+        painter.setFont(font);
+        titleY += fm.height() + 10;
+        painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, "MOTTO: " + school_details.motto);
+        titleY += fm.height() + 10;
+        painter.drawText(QRect(margin, titleY, pageWidth - 2 * margin, fm.height()), Qt::AlignCenter, school_details.email);
+
+        //=========sub header=========
+        int h2y = titleY + 550;
+        painter.setPen(QColor(30, 58, 95));
+        painter.setFont(QFont("Verdana", 14, QFont::Bold));
+        painter.drawRect(margin, h2y, pageWidth - 2 * margin, fm.height());
+        painter.drawText(QRect(margin + 300, h2y, pageWidth - 2 * margin, fm.height() + 20), Qt::AlignCenter,
+                         "LEARNER'S ACADEMIC ASSESSMENT REPORT FORM");
+
+        // ======= STUDENT INFO =======
+
+        int lineHeight = fm.height();
+        int infoY = h2y + 500;
+        painter.setPen(QColor(40, 40, 40));
+        painter.setFont(QFont("Arial", 12));
+
+        painter.drawText(QRect(margin, infoY, pageWidth - 2 * margin, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter, "NAME: " + QString::fromStdString(student.name));
+        infoY += lineHeight;
+
+        painter.drawText(QRect(margin, infoY, pageWidth - 2 * margin, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter, "GRADE: " + QString::fromStdString(grade.name()));
+        painter.drawText(QRect(margin + 3000, infoY, pageWidth - 2 * margin, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter, "ASSMNT: " + QString::fromStdString(exam));
+
+        infoY += lineHeight;
+
+        painter.drawText(QRect(margin, infoY, pageWidth - 2 * margin, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter, "ADM NO: " + QString::fromStdString(student.upi));
+        QString admText = "ADM NO: " + QString::fromStdString(student.upi);
+        int admwidth = fm.horizontalAdvance(admText);
+
+        painter.drawText(QRect(margin + admwidth + 400, infoY, pageWidth - 2 * margin, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter, "YEAR: " + current_year);
+
+        infoY += 2 * lineHeight;
+
+        /* ======= TABLE HEADER ======= */
+        int summaryY = 0;
+        if (school_details.category == "SECONDARY")
         {
-            int tpoints = total_subs * 8;
-            QString tostr = QString::number(tpoints);
+            int tableY = infoY + 100;
+            const int rowHeight = 350;
+
+            int tableWidth = pageWidth - 2 * margin;
+            int col1 = tableWidth * 0.30;                        // Learning Areas
+            int col2 = tableWidth * 0.10;                        // Scores
+            int col3 = tableWidth * 0.10;                        // Grade
+            int col4 = tableWidth * 0.30;                        // comments
+            int col5 = tableWidth - (col1 + col2 + col3 + col4); // Subject teacher
+            painter.fillRect(margin, tableY, tableWidth, rowHeight, headerBg);
+            // Borders
+            painter.setPen(border);
+            painter.drawRect(margin, tableY, col1, rowHeight);
+            painter.drawRect(margin + col1, tableY, col2, rowHeight);
+            painter.drawRect(margin + col1 + col2, tableY, col3, rowHeight);
+            painter.drawRect(margin + col1 + col2 + col3, tableY, col4, rowHeight);
+            painter.drawRect(margin + col1 + col2 + col3 + col4, tableY, col5, rowHeight);
+
+            // Header text
+            painter.setFont(QFont("Arial", 12, QFont::Bold));
+            painter.setPen(headerText);
+            painter.drawText(QRect(margin + 10, tableY, col1 - 20, rowHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, "SUBJECTS");
+            painter.drawText(QRect(margin + col1, tableY, col2, rowHeight),
+                             Qt::AlignCenter | Qt::AlignVCenter, " MARKS");
+            painter.drawText(QRect(margin + col1 + col2, tableY, col3, rowHeight),
+                             Qt::AlignCenter | Qt::AlignVCenter, "GRADE");
+            painter.drawText(QRect(margin + col1 + col2 + col3, tableY, col4, rowHeight),
+                             Qt::AlignCenter | Qt::AlignVCenter, "COMMENTS");
+            painter.drawText(QRect(margin + col1 + col2 + col3 + col4, tableY, col5, rowHeight),
+                             Qt::AlignCenter | Qt::AlignVCenter, "TEACHERS");
+            tableY += rowHeight + 30;
+
+            painter.setFont(QFont("Arial", 11));
+            painter.setPen(text);
+            int currentY = tableY;
+            std::vector<std::pair<int, std::string>> subs_order;
+            std::map<std::string, int> map_subject;
+            map_subject = {{"English", 101}, {"Kiswahili", 102}, {"Mathematics", 121}, {"Biology", 231}, {"Physics", 232}, {"Chemistry", 233}, {"History and Government", 311}, {"Geography", 312}, {"Christian Religious Education", 313}, {"Agriculture", 443}, {"Business Studies", 565}};
+            for (const auto &sub : grade.subjects())
+            {
+                auto it = map_subject.find(sub.subject());
+                if (it != map_subject.end())
+                {
+                    subs_order.emplace_back(it->second, sub.subject());
+                }
+            }
+            std::sort(subs_order.begin(), subs_order.end(), [](const auto &a, const auto &b)
+                      { return a.first < b.first; });
+            for (const auto &sub : subs_order)
+            {
+                for (int i = 0; i < static_cast<int>(student.subjects.size()); ++i)
+                {
+                    if (student.subjects[i].subject != sub.second)
+                        continue;
+                    QColor bg = (i % 2 == 0) ? Qt::white : rowAlt;
+                    painter.fillRect(margin, currentY, tableWidth, rowHeight, bg);
+                    painter.setPen(border);
+
+                    // Table border
+                    painter.drawRect(margin, currentY, col1, rowHeight);
+                    painter.drawRect(margin + col1, currentY, col2, rowHeight);
+                    painter.drawRect(margin + col1 + col2, currentY, col3, rowHeight);
+                    painter.drawRect(margin + col1 + col2 + col3, currentY, col4, rowHeight);
+                    painter.drawRect(margin + col1 + col2 + col3 + col4, currentY, col5, rowHeight);
+                    painter.setPen(text);
+
+                    // subject
+                    painter.drawText(QRect(margin + 10, currentY, col1 - 20, rowHeight + 20),
+                                     Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                                     QString::fromStdString(student.subjects[i].subject));
+                    // marks
+                    QString scoreText = (student.subjects[i].marks >= 0) ? QString::number(student.subjects[i].marks) : "";
+                    painter.drawText(QRect(margin + col1, currentY, col2, rowHeight + 20),
+                                     Qt::AlignCenter | Qt::AlignVCenter, scoreText);
+                    // Grade
+                    painter.drawText(QRect(margin + col1 + col2, currentY, col3, rowHeight + 20),
+                                     Qt::AlignCenter | Qt::AlignVCenter, QString::fromStdString(student.subjects[i].level));
+                    // Comments
+                    painter.drawText(QRect(margin + col1 + col2 + col3 + 100, currentY, col4, rowHeight + 20),
+                                     Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                                     QString::fromStdString(student.subjects[i].get_level(category)));
+                    // Teacher
+                    for (const auto &subt : grade.l_areas())
+                    {
+                        if (subt.subject() == student.subjects[i].subject)
+                        {
+                            painter.drawText(QRect(margin + col1 + col2 + col3 + col4 + 100, currentY, col5, rowHeight + 20),
+                                             Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(subt.teacher_name()));
+                            break;
+                        }
+                    }
+                    currentY += rowHeight;
+                }
+            }
+
+            // Summary
+            summaryY = currentY + 400;
+            painter.setPen(QColor(34, 139, 34));
+            painter.setFont(QFont("Arial", 11, QFont::Bold));
+            QFontMetrics smfm(painter.font());
+            int txtwidth = smfm.horizontalAdvance("Total Marks: out of " + QString::number(student.total_marks(category)));
+            QString outof = " out of " + QString::number(700);
+            painter.drawText(QRect(margin + 50, summaryY, txtwidth + 1000, lineHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, "Total Marks: " + QString::number(student.total_marks(category)) + outof);
+            summaryY += 350;
+            // Draw Point
+
+            QString tostr = QString::number(7 * 12);
             txtwidth = smfm.horizontalAdvance("Points: 64/72");
-            painter.drawText(QRect(margin + 450, summaryY, txtwidth + 2000, lineHeight),
+            painter.drawText(QRect(margin + 300, summaryY, txtwidth + 2000, lineHeight),
                              Qt::AlignLeft | Qt::AlignVCenter, "Points: " + QString::number(student.total_points(category)) + " out of " + tostr);
             summaryY += 350;
+
+            // Draw Average Grade
+            painter.drawText(QRect(margin + 600, summaryY, tableWidth, lineHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, "Mean Grade: " + QString::fromStdString(student.average_level(category).first));
+            summaryY += 400;
+            if (t_dated.show_rank)
+            {
+                // Draw Student's Rank
+                painter.drawText(QRect(margin + 1350, summaryY, tableWidth, lineHeight),
+                                 Qt::AlignLeft | Qt::AlignVCenter, "Rank: " + QString::number(student.rank) + " out of " + QString::number(grade.total_learners()));
+                summaryY += 400;
+            }
+        }
+        else
+        {
+            int tableY = infoY + 100;
+            const int rowHeight = 350;
+
+            int tableWidth = pageWidth - 2 * margin;
+            int col1 = (tableWidth * 0.30) - 200;
+            int c_col1 = col1 - 200;        // Learning Areas
+            int col2 = (tableWidth * 0.10); // Scores
+            int c_col2 = col2 + 1200;
+            int col3 = tableWidth * 0.30; // Level
+            int c_col3 = col3 - 300;
+            int col4 = tableWidth - (col1 + col2 + col3); // Teacher
+            int c_col4 = tableWidth - (c_col1 + c_col2 + c_col3);
+
+            // Header background
+            if (grd_category == "JUNIOR")
+            {
+                if (student.combined_subjects.empty())
+                {
+                    painter.fillRect(margin, tableY, tableWidth, rowHeight, headerBg);
+                }
+                else
+                {
+                    painter.fillRect(margin, tableY, tableWidth, rowHeight * 2, headerBg);
+                }
+            }
+            else
+            {
+                if (student.combined_subjects.empty())
+                {
+                    painter.fillRect(margin, tableY, margin + col1 + col2 + col3, rowHeight, headerBg);
+                }
+                else
+                {
+                    painter.fillRect(margin, tableY, margin + col1 + col2 + col3, rowHeight * 2, headerBg);
+                }
+            }
+            if (student.combined_subjects.empty())
+            {
+                // Borders
+                painter.setPen(border);
+                painter.drawRect(margin, tableY, col1, rowHeight);
+                painter.drawRect(margin + col1, tableY, col2, rowHeight);
+                painter.drawRect(margin + col1 + col2, tableY, col3, rowHeight);
+                if (grd_category == "JUNIOR")
+                {
+                    painter.drawRect(margin + col1 + col2 + col3, tableY, col4, rowHeight);
+                }
+            }
+            else
+            {
+                // Borders
+                int maxcol = c_col2 / 3;
+                painter.setPen(border);
+                painter.drawRect(margin, tableY, c_col1, rowHeight * 2);
+                painter.drawRect(margin + c_col1, tableY, maxcol, rowHeight * 2);
+                painter.drawRect(margin + c_col1 + maxcol, tableY, maxcol, rowHeight * 2);
+                painter.drawRect(margin + c_col1 + (maxcol * 2), tableY, maxcol, rowHeight * 2);
+                painter.drawRect(margin + c_col1 + c_col2, tableY, c_col3, rowHeight * 2);
+                if (grd_category == "JUNIOR")
+                {
+                    painter.drawRect(margin + c_col1 + c_col2 + c_col3, tableY, c_col4, rowHeight * 2);
+                }
+            }
+
+            // Header text
+            painter.setFont(QFont("Arial", 12, QFont::Bold));
+            painter.setPen(headerText);
+
+            if (student.combined_subjects.empty())
+            {
+                painter.drawText(QRect(margin + 20, tableY, col1 - 20, rowHeight),
+                                 Qt::AlignLeft | Qt::AlignVCenter, "Learning Areas");
+
+                painter.drawText(QRect(margin + col1, tableY, col2, rowHeight),
+                                 Qt::AlignCenter | Qt::AlignVCenter, "Scores");
+
+                painter.drawText(QRect(margin + col1 + col2, tableY, col3, rowHeight),
+                                 Qt::AlignCenter | Qt::AlignVCenter, "Level");
+
+                if (grd_category == "JUNIOR")
+                {
+                    painter.drawText(QRect(margin + col1 + col2 + col3, tableY, col4, rowHeight),
+                                     Qt::AlignCenter | Qt::AlignVCenter, "Teacher");
+                }
+                tableY += rowHeight;
+            }
+            else
+            {
+                int cmax = c_col2 / 3;
+                painter.drawText(QRect(margin + 20, tableY, c_col1, rowHeight * 2),
+                                 Qt::AlignLeft | Qt::AlignVCenter, "Learning Areas");
+                std::string n = exam1.substr(0, exam1.find(' '));
+                for (auto &ch : n)
+                {
+                    ch = std::tolower(static_cast<unsigned char>(ch));
+                }
+                QString ass1 = QString::fromStdString(n) + " " + QString::number(weight1) + "%";
+                painter.drawText(QRect(margin + c_col1, tableY, cmax, rowHeight * 2),
+                                 Qt::AlignCenter | Qt::AlignVCenter | Qt::TextWordWrap, ass1);
+                std::string m = exam2.substr(0, exam2.find(' '));
+                for (auto &ch : m)
+                {
+                    ch = std::tolower(static_cast<unsigned char>(ch));
+                }
+                QString ass2 = QString::fromStdString(m) + " " + QString::number(weight2) + "%";
+                painter.drawText(QRect(margin + c_col1 + cmax, tableY, cmax, rowHeight * 2),
+                                 Qt::AlignCenter | Qt::AlignVCenter | Qt::TextWordWrap, ass2);
+
+                painter.drawText(QRect(margin + c_col1 + (cmax * 2), tableY, cmax, rowHeight),
+                                 Qt::AlignCenter | Qt::AlignVCenter, "Score");
+
+                painter.drawText(QRect(margin + c_col1 + c_col2, tableY, c_col3, rowHeight),
+                                 Qt::AlignCenter | Qt::AlignVCenter, "Level");
+
+                if (grd_category == "JUNIOR")
+                {
+                    painter.drawText(QRect(margin + c_col1 + c_col2 + c_col3, tableY, c_col4, rowHeight),
+                                     Qt::AlignCenter | Qt::AlignVCenter, "Teacher");
+                }
+                tableY += (rowHeight * 2);
+            }
+            // TABLE ROWS
+            int colwidth = tableWidth / 3;
+            painter.setFont(QFont("Arial", 10));
+            painter.setPen(text);
+
+            int currentY = tableY;
+            if (!student.combined_subjects.empty())
+            {
+                std::map<std::string, int> exam1_map;
+                std::map<std::string, int> exam2_map;
+                for (const auto &ele : student.combined_subjects)
+                {
+                    if (ele.exam_name == exam1)
+                    {
+                        exam1_map[ele.subject] = ele.marks;
+                    }
+                    else if (ele.exam_name == exam2)
+                    {
+                        exam2_map[ele.subject] = ele.marks;
+                    }
+                }
+                std::map<int, QString> map_subject_order = {{911, "Creative Arts & Sports"}, {912, "Pre-technical Studies"}, {901, "English"}, {902, "Kiswahili"}, {906, "Agriculture"}, {903, "Mathematics"}, {905, "Integrated Science"}, {908, "Christian Religious Education"}, {907, "Social Studies"}, {1, "English Language Activities"}, {2, "Kiswahili Language Activities"}, {3, "Mathematical Activities"}, {4, "Science & Technology"}, {5, "Agriculture & Nutrition"}, {7, "Christian Religious Activities"}, {8, "Creative Activites"}, {9, "Environmental Activities"}};
+                for (const auto &p : map_subject_order)
+                {
+                    auto item1 = exam1_map.find(p.second.toStdString());
+                    auto item2 = exam2_map.find(p.second.toStdString());
+                    if (item1 == exam1_map.end() && item2 == exam2_map.end())
+                        continue;
+                    int i = 0;
+                    QColor bg = (i % 2 == 0) ? Qt::white : rowAlt;
+                    painter.fillRect(margin, currentY, tableWidth, rowHeight, bg);
+                    painter.setPen(border);
+                    int mxc = c_col2 / 3;
+
+                    painter.drawRect(margin, currentY, c_col1, rowHeight);
+                    painter.drawRect(margin + c_col1, currentY, mxc, rowHeight);
+                    painter.drawRect(margin + c_col1 + mxc, currentY, mxc, rowHeight);
+                    painter.drawRect(margin + c_col1 + (mxc * 2), currentY, mxc, rowHeight);
+                    painter.drawRect(margin + c_col1 + c_col2, currentY, c_col3, rowHeight);
+                    if (grd_category == "JUNIOR")
+                    {
+                        painter.drawRect(margin + c_col1 + c_col2 + c_col3, currentY, c_col4, rowHeight);
+                    }
+
+                    painter.setPen(text);
+                    // learning areas
+                    int rowstat = margin;
+                    painter.drawText(QRect(rowstat + 20, currentY, c_col1, rowHeight),
+                                     Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                                     p.second);
+                    rowstat += c_col1;
+                    // score1
+                    QString scoreText1 = (item1->second >= 0) ? QString::number(item1->second) : "";
+                    int scol = fm.horizontalAdvance(scoreText1);
+                    painter.drawText(QRect(rowstat, currentY, scol, rowHeight), Qt::AlignHCenter | Qt::AlignVCenter, scoreText1);
+                    rowstat += mxc;
+                    // score 2
+                    QString scoreText2 = (item2->second >= 0) ? QString::number(item2->second) : "";
+                    int scol2 = fm.horizontalAdvance(scoreText2);
+                    painter.drawText(QRect(rowstat, currentY, scol2, rowHeight), Qt::AlignHCenter | Qt::AlignVCenter, scoreText2);
+                    rowstat += mxc;
+                    // average score
+                    for (const auto &ele : student.subjects)
+                    {
+                        if (ele.subject == p.second.toStdString())
+                        {
+                            QString score = (ele.marks >= 0) ? QString::number(ele.marks) : "";
+                            int wid = fm.horizontalAdvance(score);
+                            painter.drawText(QRect(rowstat, currentY, wid, rowHeight), Qt::AlignHCenter | Qt::AlignVCenter, score);
+                            rowstat += mxc;
+                            // level
+                            int levwid = fm.horizontalAdvance(QString::fromStdString(ele.get_level(category)));
+                            painter.drawText(QRect(rowstat + 40, currentY, levwid, rowHeight),
+                                             Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(ele.get_level(category)));
+                            rowstat += c_col3;
+                        }
+                    }
+                    // Subject teacher
+                    if (grd_category == "JUNIOR")
+                    {
+                        for (const auto &subt : grade.l_areas())
+                        {
+                            if (subt.subject() == p.second.toStdString())
+                            {
+                                painter.drawText(QRect(rowstat + 30, currentY, c_col4, rowHeight),
+                                                 Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(subt.teacher_name()));
+                                break;
+                            }
+                        }
+                    }
+                    currentY += rowHeight;
+                    i++;
+                }
+            }
+            else
+            {
+
+                for (int i = 0; i < static_cast<int>(student.subjects.size()); ++i)
+                {
+                    QColor bg = (i % 2 == 0) ? Qt::white : rowAlt;
+                    painter.fillRect(margin, currentY, tableWidth, rowHeight, bg);
+                    painter.setPen(border);
+
+                    // borders
+                    painter.drawRect(margin, currentY, col1, rowHeight);
+                    painter.drawRect(margin + col1, currentY, col2, rowHeight);
+                    painter.drawRect(margin + col1 + col2, currentY, col3, rowHeight);
+                    if (grd_category == "JUNIOR")
+                    {
+                        painter.drawRect(margin + col1 + col2 + col3, currentY, col4, rowHeight);
+                    }
+
+                    painter.setPen(text);
+
+                    // Learning Area
+                    painter.drawText(QRect(margin + 30, currentY, col1 - 20, rowHeight),
+                                     Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                                     QString::fromStdString(student.subjects[i].subject));
+
+                    // Score
+                    QString scoreText = (student.subjects[i].marks >= 0) ? QString::number(student.subjects[i].marks) : "";
+                    painter.drawText(QRect(margin + col1, currentY, col2, rowHeight),
+                                     Qt::AlignHCenter | Qt::AlignVCenter, scoreText);
+
+                    // Level
+                    painter.drawText(QRect(margin + col1 + col2 + 50, currentY, col3, rowHeight),
+                                     Qt::AlignLeft | Qt::AlignVCenter,
+                                     QString::fromStdString(student.subjects[i].get_level(category)));
+
+                    // Teacher
+                    if (grd_category == "JUNIOR")
+                    {
+                        for (const auto &subt : grade.l_areas())
+                        {
+                            if (subt.subject() == student.subjects[i].subject)
+                            {
+                                painter.drawText(QRect(margin + col1 + col2 + col3 + 50, currentY, col4, rowHeight),
+                                                 Qt::AlignLeft | Qt::AlignVCenter, QString::fromStdString(subt.teacher_name()));
+                                break;
+                            }
+                        }
+                    }
+                    currentY += rowHeight;
+                }
+            }
+
+            /* ======= SUMMARY ======= */
+            summaryY = currentY + 400;
+            painter.setPen(QColor(34, 139, 34));
+            painter.setFont(QFont("Arial", 11, QFont::Bold));
+            QFontMetrics smfm(painter.font());
+            int txtwidth = smfm.horizontalAdvance("Total Marks: out of " + QString::number(student.total_marks(category)));
+            QString outof = " out of " + QString::number(out_of);
+
+            painter.drawText(QRect(margin + 50, summaryY, txtwidth + 1000, lineHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, "Total Marks: " + QString::number(student.total_marks(category)) + outof);
+            summaryY += 350;
+
+            if (grade.level() == School::Category::JUNIOR)
+            {
+                int tpoints = total_subs * 8;
+                QString tostr = QString::number(tpoints);
+                txtwidth = smfm.horizontalAdvance("Points: 64/72");
+                painter.drawText(QRect(margin + 450, summaryY, txtwidth + 2000, lineHeight),
+                                 Qt::AlignLeft | Qt::AlignVCenter, "Points: " + QString::number(student.total_points(category)) + " out of " + tostr);
+                summaryY += 350;
+            }
+
+            txtwidth = smfm.horizontalAdvance(QString::fromStdString(student.average_level(category).second));
+            painter.drawText(QRect(margin + 900, summaryY, txtwidth + 2000, lineHeight), Qt::AlignLeft | Qt::AlignVCenter,
+                             "Average Level: " + QString::fromStdString(student.average_level(category).second));
+            summaryY += 400;
+            if (t_dated.show_rank)
+            {
+                txtwidth = smfm.horizontalAdvance("Rank: 3 out of 40");
+                painter.drawText(QRect(margin + 1350, summaryY, txtwidth + 150, lineHeight),
+                                 Qt::AlignLeft | Qt::AlignVCenter, "Rank: " + QString::number(student.rank) + " out of " + QString::number(grade.total_learners()));
+                summaryY += 400;
+            }
         }
 
-        txtwidth = smfm.horizontalAdvance(QString::fromStdString(student.average_level(category).second));
-        painter.drawText(QRect(margin + 900, summaryY, txtwidth + 2000, lineHeight), Qt::AlignLeft | Qt::AlignVCenter,
-                         "Average Level: " + QString::fromStdString(student.average_level(category).second));
-        summaryY += 350;
+        /* ======= SIGNATURES ======= */
+        int signY = summaryY + 400;
+        painter.setPen(QColor(30, 58, 95));
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(margin + 4000, signY, "Remarks");
+        signY += 400;
 
-        txtwidth = smfm.horizontalAdvance("Rank: 3 out of 40");
-        painter.drawText(QRect(margin + 1350, summaryY, txtwidth + 150, lineHeight),
-                         Qt::AlignLeft | Qt::AlignVCenter, "Rank: " + QString::number(student.rank) + " out of " + QString::number(grade.total_learners()));
-        summaryY += 400;
-    }
+        painter.setPen(QColor(40, 40, 40));
+        painter.setFont(QFont("Arial", 11));
 
-    /* ======= SIGNATURES ======= */
-    int signY = summaryY + 400;
-    painter.setPen(QColor(30, 58, 95));
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(margin + 4000, signY, "Remarks");
-    signY += 400;
+        painter.drawText(QRect(margin, signY, pageWidth - 2000, lineHeight + 30), Qt::AlignLeft | Qt::AlignVCenter,
+                         QString::fromStdString(grade.grade_teacher_name()) + "- Class Teacher");
+        signY += lineHeight;
 
-    painter.setPen(QColor(40, 40, 40));
-    painter.setFont(QFont("Arial", 11));
+        painter.drawText(QRect(margin, signY, pageWidth - 2000, 500), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                         teacher_comment(student.average_level(category).first));
+        signY += 500;
 
-    painter.drawText(QRect(margin, signY, pageWidth - 2000, lineHeight + 30), Qt::AlignLeft | Qt::AlignVCenter,
-                     QString::fromStdString(grade.grade_teacher_name()) + "- Class Teacher");
-    signY += lineHeight;
+        painter.drawText(QRect(margin, signY, pageWidth - 2 * 72, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         "Sign:_________________");
+        signY += lineHeight + 300;
 
-    painter.drawText(QRect(margin, signY, pageWidth - 2000, 500), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
-                     teacher_comment(student.average_level(category).first));
-    signY += 500;
+        QString hoi = (school_details.category == "SECONDARY") ? "Principal" : "HeadTeacher";
+        painter.drawText(QRect(margin, signY, 3000, lineHeight), Qt::AlignLeft | Qt::AlignVCenter, school_details.school_head + ": " + hoi);
+        signY += lineHeight;
+        painter.drawText(QRect(margin, signY + 100, pageWidth - 3000, lineHeight + 30), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                         headteacher_comment(student.average_level(category).first));
+        signY += 800;
 
-    painter.drawText(QRect(margin, signY, pageWidth - 2 * 72, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter,
-                     "Sign:_________________");
-    signY += lineHeight + 300;
+        painter.drawText(QRect(margin, signY, pageWidth - 2 * 72 - 350, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter, "Sign_________________");
 
-    QString hoi = (school_details.category == "SECONDARY") ? "Principal" : "HeadTeacher";
-    painter.drawText(QRect(margin, signY, 3000, lineHeight), Qt::AlignLeft | Qt::AlignVCenter, school_details.school_head + ": " + hoi);
-    signY += lineHeight;
-    painter.drawText(QRect(margin, signY + 100, pageWidth - 3000, lineHeight + 30), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
-                     headteacher_comment(student.average_level(category).first));
-    signY += 800;
-
-    painter.drawText(QRect(margin, signY, pageWidth - 2 * 72 - 350, lineHeight),
-                     Qt::AlignLeft | Qt::AlignVCenter, "Sign_________________");
-
-    painter.end();
+        if (t_dated.include_dates)
+        {
+            QFontMetrics sm(painter.font());
+            signY += lineHeight + 300;
+            painter.drawText(QRect(margin, signY, pageWidth, lineHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, "Closing Date: " + t_dated.closing_date);
+            int clwidth = sm.horizontalAdvance("Closing Date: " + t_dated.closing_date);
+            painter.drawText(QRect(margin + clwidth + 500, signY, pageWidth - 2 * margin, lineHeight),
+                             Qt::AlignLeft| Qt::AlignVCenter, "Opening Date: " + t_dated.start_date);
+        }
+        painter.end();
 }
 QString SchoolApp::reportpdfpath(const QString &fileNam)
 {
-    QString safeName = fileNam;
-    QString fileName = safeName.replace(QRegularExpression("[^\\w\\s.-]"), "_")
-                           .replace(QRegularExpression("\\s+"), "_")
-                           .trimmed();
-    QString downloadsPath = "";
+        QString safeName = fileNam;
+        QString fileName = safeName.replace(QRegularExpression("[^\\w\\s.-]"), "_")
+                               .replace(QRegularExpression("\\s+"), "_")
+                               .trimmed();
+        QString downloadsPath = "";
 #ifdef Q_OS_ANDROID
-    downloadsPath = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        downloadsPath = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
 #else
-    downloadsPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        downloadsPath = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
 #endif
-    if (downloadsPath.isEmpty())
-    {
-        downloadsPath = QDir::homePath();
-    }
+        if (downloadsPath.isEmpty())
+        {
+            downloadsPath = QDir::homePath();
+        }
 
-    QDir dir(downloadsPath);
-    if (!dir.exists())
-    {
-        dir.mkpath(".");
-    }
-    QString fullpath = downloadsPath + QDir::separator() + fileName;
+        QDir dir(downloadsPath);
+        if (!dir.exists())
+        {
+            dir.mkpath(".");
+        }
+        QString fullpath = downloadsPath + QDir::separator() + fileName;
 
-    int counter = 1;
-    QString base = fileName;
-    while (QFile::exists(fullpath))
-    {
-        QString candidate = base;
-        int dotPos = candidate.lastIndexOf(".");
-        QString namePart = (dotPos > 0) ? candidate.left(dotPos) : candidate;
-        QString extPart = (dotPos > 0) ? candidate.mid(dotPos) : "";
-        candidate = QString("%1 (%2)%3").arg(namePart).arg(counter).arg(extPart);
-        fullpath = dir.filePath(candidate);
-        counter++;
-    }
-    return fullpath;
+        int counter = 1;
+        QString base = fileName;
+        while (QFile::exists(fullpath))
+        {
+            QString candidate = base;
+            int dotPos = candidate.lastIndexOf(".");
+            QString namePart = (dotPos > 0) ? candidate.left(dotPos) : candidate;
+            QString extPart = (dotPos > 0) ? candidate.mid(dotPos) : "";
+            candidate = QString("%1 (%2)%3").arg(namePart).arg(counter).arg(extPart);
+            fullpath = dir.filePath(candidate);
+            counter++;
+        }
+        return fullpath;
 }
 
 QString SchoolApp::headteacher_comment(const std::string &leve) const
 {
-    QString level = QString::fromStdString(leve);
-    if (level == "EE1" || level == "A" || level == "A-")
-    {
-        return "Outstanding performance! Keep up the excellent work and continue to strive for greatness.";
-    }
-    else if (level == "EE2" || level == "B+")
-    {
-        return "Excellent performance! Your dedication sets a high standard, keep it up.";
-    }
-    else if (level == "ME1" || level == "B")
-    {
-        return "Very good performance! With a bit more effort, you can reach the next level.";
-    }
-    else if (level == "ME2" || level == "B-")
-    {
-        return "Good performance! Keep working hard and aim for even better results.";
-    }
-    else if (level == "AE1" || level == "C")
-    {
-        return "Satisfactory performance! Focus on improving in key areas to boost your overall performance.";
-    }
-    else if (level == "AE2" || level == "C-")
-    {
-        return "Fair performance! With consistent effort and focus, you can improve significantly.";
-    }
-    else if (level == "BE1" || level == "D+")
-    {
-        return "Needs improvement! Let's work together to identify areas of weakness and create a plan for improvement.";
-    }
-    else if (level == "BE2" || level == "D-")
-    {
-        return "Improvement is needed! It's important to seek help and put in extra effort to improve your understanding and skills.";
-    }
-    else if (level == "E")
-    {
-        return "Weak results. Work harder and seek teacher help.";
-    }
-    else if (level == "D")
-    {
-        return "Fair effort but results are low. Increase revision and complete homework.";
-    }
-    else if (level == "C+")
-    {
-        return "Fair performance. Aim higher with more revision. Keep working hard.";
-    }
-    else
-    {
-        return "";
-    }
+        QString level = QString::fromStdString(leve);
+        if (level == "EE1" || level == "A" || level == "A-")
+        {
+            return "Outstanding performance! Keep up the excellent work and continue to strive for greatness.";
+        }
+        else if (level == "EE2" || level == "B+")
+        {
+            return "Excellent performance! Your dedication sets a high standard, keep it up.";
+        }
+        else if (level == "ME1" || level == "B")
+        {
+            return "Very good performance! With a bit more effort, you can reach the next level.";
+        }
+        else if (level == "ME2" || level == "B-")
+        {
+            return "Good performance! Keep working hard and aim for even better results.";
+        }
+        else if (level == "AE1" || level == "C")
+        {
+            return "Satisfactory performance! Focus on improving in key areas to boost your overall performance.";
+        }
+        else if (level == "AE2" || level == "C-")
+        {
+            return "Fair performance! With consistent effort and focus, you can improve significantly.";
+        }
+        else if (level == "BE1" || level == "D+")
+        {
+            return "Needs improvement! Let's work together to identify areas of weakness and create a plan for improvement.";
+        }
+        else if (level == "BE2" || level == "D-")
+        {
+            return "Improvement is needed! It's important to seek help and put in extra effort to improve your understanding and skills.";
+        }
+        else if (level == "E")
+        {
+            return "Weak results. Work harder and seek teacher help.";
+        }
+        else if (level == "D")
+        {
+            return "Fair effort but results are low. Increase revision and complete homework.";
+        }
+        else if (level == "C+")
+        {
+            return "Fair performance. Aim higher with more revision. Keep working hard.";
+        }
+        else
+        {
+            return "";
+        }
 }
 QString SchoolApp::teacher_comment(const std::string &lev) const
 {
-    QString level = QString::fromStdString(lev);
-    if (level == "EE1" || level == "A" || level == "A-")
-    {
-        return "Outstanding performance! Your hard work and dedication are truly commendable. Keep up the excellent work!";
-    }
-    else if (level == "EE2" || level == "B+" || level == "B")
-    {
-        return "Excellent performance! Your commitment to learning is evident, keep the good work going!";
-    }
-    else if (level == "ME1" || level == "B-")
-    {
-        return "Very good performance! With a little more effort, you can reach the next level. Keep pushing yourself!";
-    }
-    else if (level == "ME2" || level == "C+" || level == "C")
-    {
-        return "Good performance! You're doing well, but there's room for improvement. Keep striving for better results.";
-    }
-    else if (level == "AE1" || level == "C-")
-    {
-        return "Satisfactory performance! Focus on improving in key areas to boost your overall performance. You have potential!";
-    }
-    else if (level == "AE2" || level == "D+")
-    {
-        return "Fair performance! With consistent effort and focus, you can improve significantly. Don't give up!";
-    }
-    else if (level == "BE1" || level == "D")
-    {
-        return "Needs improvement! Let's work together to identify areas of weakness and create a plan for improvement. You can do it!";
-    }
-    else if (level == "BE2" || level == "E" || level == "D-")
-    {
-        return "Improvement is needed! It's important to seek help and put in extra effort to improve your understanding and skills. Let's work on this together!";
-    }
-    else
-    {
-        return "";
-    }
+        QString level = QString::fromStdString(lev);
+        if (level == "EE1" || level == "A" || level == "A-")
+        {
+            return "Outstanding performance! Your hard work and dedication are truly commendable. Keep up the excellent work!";
+        }
+        else if (level == "EE2" || level == "B+" || level == "B")
+        {
+            return "Excellent performance! Your commitment to learning is evident, keep the good work going!";
+        }
+        else if (level == "ME1" || level == "B-")
+        {
+            return "Very good performance! With a little more effort, you can reach the next level. Keep pushing yourself!";
+        }
+        else if (level == "ME2" || level == "C+" || level == "C")
+        {
+            return "Good performance! You're doing well, but there's room for improvement. Keep striving for better results.";
+        }
+        else if (level == "AE1" || level == "C-")
+        {
+            return "Satisfactory performance! Focus on improving in key areas to boost your overall performance. You have potential!";
+        }
+        else if (level == "AE2" || level == "D+")
+        {
+            return "Fair performance! With consistent effort and focus, you can improve significantly. Don't give up!";
+        }
+        else if (level == "BE1" || level == "D")
+        {
+            return "Needs improvement! Let's work together to identify areas of weakness and create a plan for improvement. You can do it!";
+        }
+        else if (level == "BE2" || level == "E" || level == "D-")
+        {
+            return "Improvement is needed! It's important to seek help and put in extra effort to improve your understanding and skills. Let's work on this together!";
+        }
+        else
+        {
+            return "";
+        }
 }
 School::school SchoolApp::FetchSchoolDetails(const std::string &school_id)
 {
-    School::school details;
-    try
-    {
-        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
-        details = client.GetSchoolDetails(school_id, user);
-    }
-    catch (const std::runtime_error &e)
-    {
-        auto msg = QString::fromStdString(e.what());
-        if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+        School::school details;
+        try
         {
-            QMessageBox::warning(this, "Network Error", "Failed to connect to the server. Please check your internet connection and try again.");
+            std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+            details = client.GetSchoolDetails(school_id, user);
+        }
+        catch (const std::runtime_error &e)
+        {
+            auto msg = QString::fromStdString(e.what());
+            if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+            {
+                QMessageBox::warning(this, "Network Error", "Failed to connect to the server. Please check your internet connection and try again.");
+                Logout();
+            }
+            QMessageBox::warning(this, "Error", msg);
             Logout();
         }
-        QMessageBox::warning(this, "Error", msg);
-        Logout();
-    }
-    catch (const std::exception &e)
-    {
-        QMessageBox::warning(this, "Error", QString::fromStdString(e.what()));
-        Logout();
-    }
-    catch (...)
-    {
-        QMessageBox::warning(this, "Error", "Unexpected error occurred while retrieving school details");
-        Logout();
-    }
-    return details;
+        catch (const std::exception &e)
+        {
+            QMessageBox::warning(this, "Error", QString::fromStdString(e.what()));
+            Logout();
+        }
+        catch (...)
+        {
+            QMessageBox::warning(this, "Error", "Unexpected error occurred while retrieving school details");
+            Logout();
+        }
+        return details;
 }
 void SchoolApp::LoadSchools()
 {
-    if (currentUser.role != "DEVELOPER")
-        return;
-
-    std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
-    try
-    {
-        std::vector<School::school> schools;
-        auto list = client.GetAllSchools(currentUser.role.toStdString(), user, currentUser.school_id.toStdString());
-        for (const auto &school : list.schools())
-        {
-            schools.push_back(school);
-        }
-        if (schools.empty())
-        {
-            QMessageBox::warning(this, "No schools", "No schools found for your account. Please contact the administrator.");
+        if (currentUser.role != "DEVELOPER")
             return;
-        }
-        schoolmodel->setSchools(schools);
-    }
-    catch (const std::runtime_error &e)
-    {
-        auto msg = QString::fromStdString(e.what());
-        if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+
+        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+        try
         {
-            QMessageBox::warning(this, "Network Error", "Failed to connect to the server. Please check your internet connection and try again.");
+            std::vector<School::school> schools;
+            auto list = client.GetAllSchools(currentUser.role.toStdString(), user, currentUser.school_id.toStdString());
+            for (const auto &school : list.schools())
+            {
+                schools.push_back(school);
+            }
+            if (schools.empty())
+            {
+                QMessageBox::warning(this, "No schools", "No schools found for your account. Please contact the administrator.");
+                return;
+            }
+            schoolmodel->setSchools(schools);
         }
-        else if (msg.contains("No suitable servers found"))
+        catch (const std::runtime_error &e)
         {
-            QMessageBox::warning(this, "Server Error", "Unable to connect to the server. Please try again later.");
+            auto msg = QString::fromStdString(e.what());
+            if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+            {
+                QMessageBox::warning(this, "Network Error", "Failed to connect to the server. Please check your internet connection and try again.");
+            }
+            else if (msg.contains("No suitable servers found"))
+            {
+                QMessageBox::warning(this, "Server Error", "Unable to connect to the server. Please try again later.");
+            }
+            QMessageBox::warning(this, "Error", msg);
         }
-        QMessageBox::warning(this, "Error", msg);
-    }
-    catch (const std::exception &e)
-    {
-        QMessageBox::warning(this, "Error", QString::fromStdString(e.what()));
-    }
-    catch (...)
-    {
-        QMessageBox::warning(this, "Error", "Unexpected error occurred while retrieving school information");
-    }
+        catch (const std::exception &e)
+        {
+            QMessageBox::warning(this, "Error", QString::fromStdString(e.what()));
+        }
+        catch (...)
+        {
+            QMessageBox::warning(this, "Error", "Unexpected error occurred while retrieving school information");
+        }
 }
 std::vector<School::Invoice> SchoolApp::LoadInvoices()
 {
-    std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
-    std::vector<School::Invoice> invoices;
-    try
-    {
-        auto list = client.fetchInvoiceList(currentUser.school_id.toStdString(), user);
-        for (const auto &inv : list.invoices())
+        std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
+        std::vector<School::Invoice> invoices;
+        try
         {
-            invoices.push_back(inv);
+            auto list = client.fetchInvoiceList(currentUser.school_id.toStdString(), user);
+            for (const auto &inv : list.invoices())
+            {
+                invoices.push_back(inv);
+            }
         }
-    }
-    catch (const std::runtime_error &e)
-    {
-        auto msg = QString::fromStdString(e.what());
-        if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+        catch (const std::runtime_error &e)
         {
-            QMessageBox::warning(this, "Network Error", "Failed to connect to the server. Please check your internet connection and try again.");
+            auto msg = QString::fromStdString(e.what());
+            if (msg.contains("failed to connect") || msg.contains("Connection timed out"))
+            {
+                QMessageBox::warning(this, "Network Error", "Failed to connect to the server. Please check your internet connection and try again.");
+            }
+            QMessageBox::warning(this, "Error", msg);
         }
-        QMessageBox::warning(this, "Error", msg);
-    }
-    catch (const std::exception &e)
-    {
-        QMessageBox::warning(this, "Error", QString::fromStdString(e.what()));
-    }
-    catch (...)
-    {
-        QMessageBox::warning(this, "Error", "Unexpected error occurred while retrieving invoices");
-    }
-    return invoices;
+        catch (const std::exception &e)
+        {
+            QMessageBox::warning(this, "Error", QString::fromStdString(e.what()));
+        }
+        catch (...)
+        {
+            QMessageBox::warning(this, "Error", "Unexpected error occurred while retrieving invoices");
+        }
+        return invoices;
 }
 
 void SchoolApp::generateInvoice(const Invoice &inv, const QString &filepath)
 {
-    QPdfWriter writer(filepath);
-    writer.setPageSize(QPageSize(QPageSize::A4));
-    writer.setPageMargins(QMarginsF(50, 50, 50, 50));
+        QPdfWriter writer(filepath);
+        writer.setPageSize(QPageSize(QPageSize::A4));
+        writer.setPageMargins(QMarginsF(50, 50, 50, 50));
 
-    QPainter painter(&writer);
-    int y = 150;
-    int x = 150;
+        QPainter painter(&writer);
+        int y = 150;
+        int x = 150;
 
-    // Title
-    painter.setFont(QFont("Arial", 18, QFont::Bold));
-    painter.drawText(x, y, "INVOICE");
-    painter.setFont(QFont("Arial", 10));
+        // Title
+        painter.setFont(QFont("Arial", 18, QFont::Bold));
+        painter.drawText(x, y, "INVOICE");
+        painter.setFont(QFont("Arial", 10));
 
-    y += 1000;
-    // Invoice details
-    painter.drawText(x, y, "Invoice No: " + inv.invoiceNumber);
-    y += 300;
+        y += 1000;
+        // Invoice details
+        painter.drawText(x, y, "Invoice No: " + inv.invoiceNumber);
+        y += 300;
 
-    painter.drawText(x, y, "Date: " + inv.date);
-    y += 300;
-    painter.drawText(x, y, "Due Date: " + inv.dueDate);
-    y += 300;
-    painter.drawText(x, y, "Billing Year: " + QString::number(inv.billingYear));
-    y += 300;
-    painter.drawText(x, y, "Status: " + inv.status);
-    y += 350;
-    // From
-    painter.drawText(x, y, "From:");
-    painter.drawText(x + 450, y, inv.fromName);
-    y += 650;
-    // To
-    painter.drawText(x, y, "To:");
-    // y += 300;
-    painter.drawText(x + 250, y, inv.toName);
-    y += 300;
-    // Description
-    painter.drawText(x, y, "Description:");
+        painter.drawText(x, y, "Date: " + inv.date);
+        y += 300;
+        painter.drawText(x, y, "Due Date: " + inv.dueDate);
+        y += 300;
+        painter.drawText(x, y, "Billing Year: " + QString::number(inv.billingYear));
+        y += 300;
+        painter.drawText(x, y, "Status: " + inv.status);
+        y += 350;
+        // From
+        painter.drawText(x, y, "From:");
+        painter.drawText(x + 450, y, inv.fromName);
+        y += 650;
+        // To
+        painter.drawText(x, y, "To:");
+        // y += 300;
+        painter.drawText(x + 250, y, inv.toName);
+        y += 300;
+        // Description
+        painter.drawText(x, y, "Description:");
 
-    QRect descriptionRect(x + 1000, y, 5000, 400);
-    painter.drawText(descriptionRect, Qt::TextWordWrap, inv.description);
+        QRect descriptionRect(x + 1000, y, 5000, 400);
+        painter.drawText(descriptionRect, Qt::TextWordWrap, inv.description);
 
-    y += descriptionRect.height() + 150;
-    // Total
-    painter.setFont(QFont("Arial", 12, QFont::Bold));
-    painter.drawText(
-        x, y, "Total: Ksh " + QString::number(inv.amount, 'f', 2));
-    y += 400;
-    // Payment details
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(x, y, "Payment Method:");
-    y += 300;
-    painter.drawText(x + 40, y, "M-Pesa (send/deposit)");
-    y += 300;
+        y += descriptionRect.height() + 150;
+        // Total
+        painter.setFont(QFont("Arial", 12, QFont::Bold));
+        painter.drawText(
+            x, y, "Total: Ksh " + QString::number(inv.amount, 'f', 2));
+        y += 400;
+        // Payment details
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(x, y, "Payment Method:");
+        y += 300;
+        painter.drawText(x + 40, y, "M-Pesa (send/deposit)");
+        y += 300;
 
-    painter.drawText(x + 40, y, "Phone: " + inv.fromPhone);
-    painter.drawText(x + 4, y + 300, "Account Name: Samwel Nyol");
-    painter.end();
+        painter.drawText(x + 40, y, "Phone: " + inv.fromPhone);
+        painter.drawText(x + 4, y + 300, "Account Name: Samwel Nyol");
+        painter.end();
 }
 void SchoolApp::generateReceipt(const Receipt &re, const QString &filepath)
 {
-    QPdfWriter writer(filepath);
-    writer.setPageSize(QPageSize(QPageSize::A4));
-    writer.setPageMargins(QMarginsF(40, 40, 40, 40));
+        QPdfWriter writer(filepath);
+        writer.setPageSize(QPageSize(QPageSize::A4));
+        writer.setPageMargins(QMarginsF(40, 40, 40, 40));
 
-    QPainter painter(&writer);
+        QPainter painter(&writer);
 
-    int y = 100;
-    int x = 150;
+        int y = 100;
+        int x = 150;
 
-    // Title
-    painter.setFont(QFont("Arial", 18, QFont::Bold));
-    painter.drawText(x, y, "RECEIPT");
+        // Title
+        painter.setFont(QFont("Arial", 18, QFont::Bold));
+        painter.drawText(x, y, "RECEIPT");
 
-    painter.setFont(QFont("Arial", 10));
+        painter.setFont(QFont("Arial", 10));
 
-    y += 300;
+        y += 300;
 
-    // Receipt details
-    painter.drawText(x, y, "Receipt No: " + re.receiptNumber);
-    y += 300;
+        // Receipt details
+        painter.drawText(x, y, "Receipt No: " + re.receiptNumber);
+        y += 300;
 
-    painter.drawText(x, y, "Invoice No: " + re.invoiceNumber);
-    y += 300;
-    painter.drawText(x, y, "Date: " + re.date);
-    y += 300;
+        painter.drawText(x, y, "Invoice No: " + re.invoiceNumber);
+        y += 300;
+        painter.drawText(x, y, "Date: " + re.date);
+        y += 300;
 
-    // Received from
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(x, y, "Received From:");
-    painter.setFont(QFont("Arial", 11));
-    painter.drawText(x + 1700, y, re.receivedFrom);
-    y += 300;
-    // Amount
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(x, y, "Amount: Ksh " + QString::number(re.amount, 'f', 2));
-    y += 300;
-    painter.drawText(x, y, "Amount in words: ");
-    painter.drawText(QRect(x + 500, y, 4500, 200), Qt::TextWordWrap, re.amountInWords);
-    y += 500;
-    // Description
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(x, y, "Description: ");
-    painter.setFont(QFont("Arial", 11));
-    painter.drawText(QRect(x + 500, y, 4500, 300), Qt::TextWordWrap, re.description);
-    // Payment details
-    y += 450;
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(x, y, "Payment Details:");
-    y += 300;
-    painter.setFont(QFont("Arial", 11));
-    painter.drawText(x + 40, y, "Method: " + re.paymentMethod);
-    y += 300;
-    painter.drawText(x + 40, y, "Transaction Code: " + re.transactionCode);
-    y += 300;
-    painter.drawText(x + 40, y, "Sender Name: " + re.senderName);
-    y += 300;
+        // Received from
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(x, y, "Received From:");
+        painter.setFont(QFont("Arial", 11));
+        painter.drawText(x + 1700, y, re.receivedFrom);
+        y += 300;
+        // Amount
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(x, y, "Amount: Ksh " + QString::number(re.amount, 'f', 2));
+        y += 300;
+        painter.drawText(x, y, "Amount in words: ");
+        painter.drawText(QRect(x + 500, y, 4500, 200), Qt::TextWordWrap, re.amountInWords);
+        y += 500;
+        // Description
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(x, y, "Description: ");
+        painter.setFont(QFont("Arial", 11));
+        painter.drawText(QRect(x + 500, y, 4500, 300), Qt::TextWordWrap, re.description);
+        // Payment details
+        y += 450;
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(x, y, "Payment Details:");
+        y += 300;
+        painter.setFont(QFont("Arial", 11));
+        painter.drawText(x + 40, y, "Method: " + re.paymentMethod);
+        y += 300;
+        painter.drawText(x + 40, y, "Transaction Code: " + re.transactionCode);
+        y += 300;
+        painter.drawText(x + 40, y, "Sender Name: " + re.senderName);
+        y += 300;
 
-    // Signature
-    painter.setFont(QFont("Arial", 11, QFont::Bold));
-    painter.drawText(x, y, "Received By:");
-    painter.setFont(QFont("Arial", 11));
-    painter.drawText(x + 1200, y, "Samwel Nyol");
-    painter.end();
+        // Signature
+        painter.setFont(QFont("Arial", 11, QFont::Bold));
+        painter.drawText(x, y, "Received By:");
+        painter.setFont(QFont("Arial", 11));
+        painter.drawText(x + 1200, y, "Samwel Nyol");
+        painter.end();
 }
 void SchoolApp::GetLatestInvoice_Receipt()
 {
-    std::vector<School::Invoice> invoices = LoadInvoices();
-    if (invoices.empty())
-    {
-        QMessageBox::information(this, "No Invoices", "No invoices found for this school.");
-        return;
-    }
-    const School::Invoice &latestInvoice = invoices.back();
+        std::vector<School::Invoice> invoices = LoadInvoices();
+        if (invoices.empty())
+        {
+            QMessageBox::information(this, "No Invoices", "No invoices found for this school.");
+            return;
+        }
+        const School::Invoice &latestInvoice = invoices.back();
 
-    latest_invoice.invoiceNumber = QString::fromStdString(latestInvoice.invoicenumber());
-    latest_invoice.fromName = "Nyol Exam Management System";
-    latest_invoice.fromPhone = "0702485062";
-    latest_invoice.toName = school_details.name;
+        latest_invoice.invoiceNumber = QString::fromStdString(latestInvoice.invoicenumber());
+        latest_invoice.fromName = "Nyol Exam Management System";
+        latest_invoice.fromPhone = "0702485062";
+        latest_invoice.toName = school_details.name;
 
-    QDateTime initdate = QDateTime::fromSecsSinceEpoch(latestInvoice.startdate().seconds(), Qt::UTC);
-    initdate = initdate.toLocalTime();
-    latest_invoice.date = initdate.toString("yyyy-MM-dd");
+        QDateTime initdate = QDateTime::fromSecsSinceEpoch(latestInvoice.startdate().seconds(), Qt::UTC);
+        initdate = initdate.toLocalTime();
+        latest_invoice.date = initdate.toString("yyyy-MM-dd");
 
-    QDateTime now = QDateTime::currentDateTime();
-    QDateTime duedate = QDateTime::fromSecsSinceEpoch(latestInvoice.duedate().seconds(), Qt::UTC);
-    duedate = duedate.toLocalTime();
-    latest_invoice.dueDate = duedate.toString("yyyy-MM-dd");
-    latest_invoice.timediff = now.secsTo(duedate);
+        QDateTime now = QDateTime::currentDateTime();
+        QDateTime duedate = QDateTime::fromSecsSinceEpoch(latestInvoice.duedate().seconds(), Qt::UTC);
+        duedate = duedate.toLocalTime();
+        latest_invoice.dueDate = duedate.toString("yyyy-MM-dd");
+        latest_invoice.timediff = now.secsTo(duedate);
 
-    latest_invoice.amount = latestInvoice.amount();
-    latest_invoice.description = QString::fromStdString(latestInvoice.description());
-    latest_invoice.billingYear = latestInvoice.billingyear();
-    latest_invoice.status = QString::fromStdString(School::InvoiceStatus_Name(latestInvoice.status()));
+        latest_invoice.amount = latestInvoice.amount();
+        latest_invoice.description = QString::fromStdString(latestInvoice.description());
+        latest_invoice.billingYear = latestInvoice.billingyear();
+        latest_invoice.status = QString::fromStdString(School::InvoiceStatus_Name(latestInvoice.status()));
 
-    if (latestInvoice.status() == School::InvoiceStatus::INVOICE_PAID)
-    {
+        if (latestInvoice.status() == School::InvoiceStatus::INVOICE_PAID)
+        {
 
-        QFuture<void> future = QtConcurrent::run([this]()
-                                                 {
+            QFuture<void> future = QtConcurrent::run([this]()
+                                                     {
             try{
                 std::string user = "Name: " + currentUser.teachername.toStdString() + " code:" + std::to_string(currentUser.teachercode);
                 auto receiptlist=client.fetchReceiptList(currentUser.school_id.toStdString(), user);
@@ -6938,97 +7776,97 @@ void SchoolApp::GetLatestInvoice_Receipt()
                 QMetaObject::invokeMethod(this, [this]()
                 { QMessageBox::warning(this, "Error", "Unexpected error occurred while confirming payment"); },Qt::QueuedConnection);
             } });
-        QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
-        QPointer<QFutureWatcher<void>> watcherPtr(watcher);
-        connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcherPtr]()
-                {
+            QFutureWatcher<void> *watcher = new QFutureWatcher<void>();
+            QPointer<QFutureWatcher<void>> watcherPtr(watcher);
+            connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcherPtr]()
+                    {
                     if(!watcherPtr)return;
                     watcherPtr->deleteLater(); });
-        watcher->setFuture(future);
-    }
+            watcher->setFuture(future);
+        }
 }
 bool SchoolApp::isStatusActive()
 {
-    return (latest_invoice.status == "INVOICE_PAID" || latest_invoice.timediff > 0);
+        return (latest_invoice.status == "INVOICE_PAID" || latest_invoice.timediff > 0);
 }
 void SchoolApp::buildInvoicePage()
 {
-    invoicepage = new QWidget(this);
-    invoicepage->setStyleSheet(setpagestyle());
-    QVBoxLayout *vlayout = new QVBoxLayout(invoicepage);
-    auto title = new QPlainTextEdit("Generate Invoice for schools here", invoicepage);
-    title->setReadOnly(true);
-    title->setMaximumHeight(55);
+        invoicepage = new QWidget(this);
+        invoicepage->setStyleSheet(setpagestyle());
+        QVBoxLayout *vlayout = new QVBoxLayout(invoicepage);
+        auto title = new QPlainTextEdit("Generate Invoice for schools here", invoicepage);
+        title->setReadOnly(true);
+        title->setMaximumHeight(55);
 
-    if (schoolmodel->rowCount() <= 0)
-        LoadSchools();
+        if (schoolmodel->rowCount() <= 0)
+            LoadSchools();
 
-    auto *schoollabel = new QLabel("Select School:");
-    auto *schoolcombo = new QComboBox();
-    schoolcombo->setModel(schoolmodel);
-    QHBoxLayout *schoolhbox = new QHBoxLayout();
-    schoolhbox->addWidget(schoollabel);
-    schoolhbox->addWidget(schoolcombo);
-    schoolhbox->addStretch();
+        auto *schoollabel = new QLabel("Select School:");
+        auto *schoolcombo = new QComboBox();
+        schoolcombo->setModel(schoolmodel);
+        QHBoxLayout *schoolhbox = new QHBoxLayout();
+        schoolhbox->addWidget(schoollabel);
+        schoolhbox->addWidget(schoolcombo);
+        schoolhbox->addStretch();
 
-    auto *yearlabel = new QLabel("Select Year:", invoicepage);
-    auto *yearcombo = new QComboBox(invoicepage);
-    QHBoxLayout *yearhbox = new QHBoxLayout();
-    yearhbox->addWidget(yearlabel);
-    yearhbox->addWidget(yearcombo);
-    yearhbox->addStretch();
-    int startYear = 2026;
-    int count = 5;
-    for (int i = 0; i < count; ++i)
-    {
-        yearcombo->addItem(QString::number(startYear + i));
-    }
+        auto *yearlabel = new QLabel("Select Year:", invoicepage);
+        auto *yearcombo = new QComboBox(invoicepage);
+        QHBoxLayout *yearhbox = new QHBoxLayout();
+        yearhbox->addWidget(yearlabel);
+        yearhbox->addWidget(yearcombo);
+        yearhbox->addStretch();
+        int startYear = 2026;
+        int count = 5;
+        for (int i = 0; i < count; ++i)
+        {
+            yearcombo->addItem(QString::number(startYear + i));
+        }
 
-    auto *amountlabel = new QLabel("Amount (Ksh):", invoicepage);
-    auto *amountedit = new QLineEdit(invoicepage);
-    QHBoxLayout *amounthbox = new QHBoxLayout();
-    amounthbox->addWidget(amountlabel);
-    amounthbox->addWidget(amountedit);
-    amountedit->setValidator(new QDoubleValidator(0, 1000000, 2, this));
-    amountedit->setPlaceholderText("Enter amount in Ksh");
-    amountedit->setMaximumWidth(100);
-    amounthbox->addStretch();
+        auto *amountlabel = new QLabel("Amount (Ksh):", invoicepage);
+        auto *amountedit = new QLineEdit(invoicepage);
+        QHBoxLayout *amounthbox = new QHBoxLayout();
+        amounthbox->addWidget(amountlabel);
+        amounthbox->addWidget(amountedit);
+        amountedit->setValidator(new QDoubleValidator(0, 1000000, 2, this));
+        amountedit->setPlaceholderText("Enter amount in Ksh");
+        amountedit->setMaximumWidth(100);
+        amounthbox->addStretch();
 
-    auto *datelabel = new QLabel("Set time frame:");
-    QDateEdit *fromDate = new QDateEdit(QDate::currentDate());
-    QDateEdit *toDate = new QDateEdit(QDate::currentDate());
-    fromDate->setCalendarPopup(true);
-    toDate->setCalendarPopup(true);
+        auto *datelabel = new QLabel("Set time frame:");
+        QDateEdit *fromDate = new QDateEdit(QDate::currentDate());
+        QDateEdit *toDate = new QDateEdit(QDate::currentDate());
+        fromDate->setCalendarPopup(true);
+        toDate->setCalendarPopup(true);
 
-    fromDate->setDisplayFormat("yyyy-MM-dd");
-    fromDate->setStyleSheet("QDateEdit { background-color: white; color: black; }");
-    toDate->setDisplayFormat("yyyy-MM-dd");
-    toDate->setStyleSheet("QDateEdit { background-color: white; color: black; }");
-    QHBoxLayout *datehbox = new QHBoxLayout();
-    datehbox->addWidget(datelabel);
-    datehbox->addWidget(new QLabel("From "));
-    datehbox->addWidget(fromDate);
-    datehbox->addWidget(new QLabel("To: "));
-    datehbox->addWidget(toDate);
-    datehbox->addStretch();
+        fromDate->setDisplayFormat("yyyy-MM-dd");
+        fromDate->setStyleSheet("QDateEdit { background-color: white; color: black; }");
+        toDate->setDisplayFormat("yyyy-MM-dd");
+        toDate->setStyleSheet("QDateEdit { background-color: white; color: black; }");
+        QHBoxLayout *datehbox = new QHBoxLayout();
+        datehbox->addWidget(datelabel);
+        datehbox->addWidget(new QLabel("From "));
+        datehbox->addWidget(fromDate);
+        datehbox->addWidget(new QLabel("To: "));
+        datehbox->addWidget(toDate);
+        datehbox->addStretch();
 
-    QPushButton *invoicebtn = new QPushButton("Send Invoice");
-    QPushButton *backbtn = new QPushButton("back");
-    auto btnhbox = new QHBoxLayout();
-    btnhbox->addWidget(invoicebtn);
-    btnhbox->addWidget(backbtn);
+        QPushButton *invoicebtn = new QPushButton("Send Invoice");
+        QPushButton *backbtn = new QPushButton("back");
+        auto btnhbox = new QHBoxLayout();
+        btnhbox->addWidget(invoicebtn);
+        btnhbox->addWidget(backbtn);
 
-    vlayout->addWidget(title);
-    vlayout->addLayout(schoolhbox);
-    vlayout->addLayout(yearhbox);
-    vlayout->addLayout(amounthbox);
-    vlayout->addLayout(datehbox);
-    vlayout->addLayout(btnhbox);
+        vlayout->addWidget(title);
+        vlayout->addLayout(schoolhbox);
+        vlayout->addLayout(yearhbox);
+        vlayout->addLayout(amounthbox);
+        vlayout->addLayout(datehbox);
+        vlayout->addLayout(btnhbox);
 
-    connect(backbtn, &QPushButton::clicked, this, [this]()
-            { stack->setCurrentWidget(developerpage); });
-    connect(invoicebtn, &QPushButton::clicked, this, [this, schoolcombo, yearcombo, amountedit, fromDate, toDate]()
-            {
+        connect(backbtn, &QPushButton::clicked, this, [this]()
+                { stack->setCurrentWidget(developerpage); });
+        connect(invoicebtn, &QPushButton::clicked, this, [this, schoolcombo, yearcombo, amountedit, fromDate, toDate]()
+                {
                 QString school = schoolcombo->currentText();
                 QString year = yearcombo->currentText();
                 QString amountStr = amountedit->text().trimmed();
@@ -7126,32 +7964,32 @@ void SchoolApp::buildInvoicePage()
 }
 void SchoolApp::buildReceiptPage()
 {
-    receiptpage = new QWidget(this);
-    receiptpage->setStyleSheet(setpagestyle());
-    QVBoxLayout *vlayout = new QVBoxLayout(receiptpage);
-    auto title = new QPlainTextEdit("Generate Receipt for schools here", receiptpage);
-    title->setReadOnly(true);
-    title->setMaximumHeight(55);
-    if (schoolmodel->rowCount() <= 0)
-        LoadSchools();
+        receiptpage = new QWidget(this);
+        receiptpage->setStyleSheet(setpagestyle());
+        QVBoxLayout *vlayout = new QVBoxLayout(receiptpage);
+        auto title = new QPlainTextEdit("Generate Receipt for schools here", receiptpage);
+        title->setReadOnly(true);
+        title->setMaximumHeight(55);
+        if (schoolmodel->rowCount() <= 0)
+            LoadSchools();
 
-    auto *schoollabel = new QLabel("Select School:", receiptpage);
-    auto *schoolcombo = new QComboBox(receiptpage);
-    schoolcombo->setModel(schoolmodel);
-    QHBoxLayout *schoolhbox = new QHBoxLayout();
-    schoolhbox->addWidget(schoollabel);
-    schoolhbox->addWidget(schoolcombo);
+        auto *schoollabel = new QLabel("Select School:", receiptpage);
+        auto *schoolcombo = new QComboBox(receiptpage);
+        schoolcombo->setModel(schoolmodel);
+        QHBoxLayout *schoolhbox = new QHBoxLayout();
+        schoolhbox->addWidget(schoollabel);
+        schoolhbox->addWidget(schoolcombo);
 
-    auto *invoicelabel = new QLabel("Select Invoice:");
-    auto *invoicecombo = new QComboBox();
-    invoicecombo->setMaximumWidth(200);
-    QHBoxLayout *invoicehbox = new QHBoxLayout();
-    invoicehbox->addWidget(invoicelabel);
-    invoicehbox->addWidget(invoicecombo);
-    invoicehbox->addStretch();
+        auto *invoicelabel = new QLabel("Select Invoice:");
+        auto *invoicecombo = new QComboBox();
+        invoicecombo->setMaximumWidth(200);
+        QHBoxLayout *invoicehbox = new QHBoxLayout();
+        invoicehbox->addWidget(invoicelabel);
+        invoicehbox->addWidget(invoicecombo);
+        invoicehbox->addStretch();
 
-    connect(schoolcombo, &QComboBox::currentTextChanged, this, [this, invoicecombo, schoolcombo]()
-            {
+        connect(schoolcombo, &QComboBox::currentTextChanged, this, [this, invoicecombo, schoolcombo]()
+                {
         auto text=schoolcombo->currentText();
         invoicecombo->clear();
         QFuture<void>future=QtConcurrent::run([this,invoicecombo,text](){
@@ -7200,77 +8038,77 @@ void SchoolApp::buildReceiptPage()
         });
         watcher->setFuture(future); });
 
-    auto *paymentdetails = new QPlainTextEdit("Enter payment details here...");
-    paymentdetails->setReadOnly(true);
-    paymentdetails->setMaximumHeight(55);
+        auto *paymentdetails = new QPlainTextEdit("Enter payment details here...");
+        paymentdetails->setReadOnly(true);
+        paymentdetails->setMaximumHeight(55);
 
-    auto *methodlabel = new QLabel("Payment Method:");
-    auto *methodcombo = new QComboBox();
-    methodcombo->addItems({"--select--", "M-Pesa", "Bank Transfer", "Cash"});
-    QHBoxLayout *methodhbox = new QHBoxLayout();
-    methodhbox->addWidget(methodlabel);
-    methodhbox->addWidget(methodcombo);
-    methodhbox->addStretch();
+        auto *methodlabel = new QLabel("Payment Method:");
+        auto *methodcombo = new QComboBox();
+        methodcombo->addItems({"--select--", "M-Pesa", "Bank Transfer", "Cash"});
+        QHBoxLayout *methodhbox = new QHBoxLayout();
+        methodhbox->addWidget(methodlabel);
+        methodhbox->addWidget(methodcombo);
+        methodhbox->addStretch();
 
-    auto *transactionlabel = new QLabel("Transaction Code:");
-    auto *transactionedit = new QLineEdit();
-    auto *transactionhbox = new QHBoxLayout();
-    transactionhbox->addWidget(transactionlabel);
-    transactionhbox->addWidget(transactionedit);
-    transactionedit->setPlaceholderText("Enter M-Pesa code or bank transaction ID");
-    transactionhbox->addStretch();
+        auto *transactionlabel = new QLabel("Transaction Code:");
+        auto *transactionedit = new QLineEdit();
+        auto *transactionhbox = new QHBoxLayout();
+        transactionhbox->addWidget(transactionlabel);
+        transactionhbox->addWidget(transactionedit);
+        transactionedit->setPlaceholderText("Enter M-Pesa code or bank transaction ID");
+        transactionhbox->addStretch();
 
-    auto *senderlabel = new QLabel("Sender Name:");
-    auto *senderedit = new QLineEdit();
-    senderedit->setPlaceholderText("Enter sender name");
-    auto *senderhbox = new QHBoxLayout();
-    senderhbox->addWidget(senderlabel);
-    senderhbox->addWidget(senderedit);
-    senderhbox->addStretch();
+        auto *senderlabel = new QLabel("Sender Name:");
+        auto *senderedit = new QLineEdit();
+        senderedit->setPlaceholderText("Enter sender name");
+        auto *senderhbox = new QHBoxLayout();
+        senderhbox->addWidget(senderlabel);
+        senderhbox->addWidget(senderedit);
+        senderhbox->addStretch();
 
-    auto *amountlabel = new QLabel("Amount (Ksh): ");
-    auto *amountedit = new QLineEdit();
-    auto *amounthbox = new QHBoxLayout();
-    amounthbox->addWidget(amountlabel);
-    amounthbox->addWidget(amountedit);
-    amountedit->setValidator(new QDoubleValidator(0, 1000000, 2, this));
-    amountedit->setPlaceholderText("Enter amount in Ksh");
-    amounthbox->addStretch();
+        auto *amountlabel = new QLabel("Amount (Ksh): ");
+        auto *amountedit = new QLineEdit();
+        auto *amounthbox = new QHBoxLayout();
+        amounthbox->addWidget(amountlabel);
+        amounthbox->addWidget(amountedit);
+        amountedit->setValidator(new QDoubleValidator(0, 1000000, 2, this));
+        amountedit->setPlaceholderText("Enter amount in Ksh");
+        amounthbox->addStretch();
 
-    auto *amountinwordslabel = new QLabel("Amount in words:");
-    auto *amountinwordsedit = new QLineEdit();
-    amountinwordsedit->setPlaceholderText("Enter amount in words");
-    amountinwordsedit->setMaximumWidth(300);
-    auto *amountinwordshbox = new QHBoxLayout();
-    amountinwordshbox->addWidget(amountinwordslabel);
-    amountinwordshbox->addWidget(amountinwordsedit);
-    amountinwordshbox->addStretch();
+        auto *amountinwordslabel = new QLabel("Amount in words:");
+        auto *amountinwordsedit = new QLineEdit();
+        amountinwordsedit->setPlaceholderText("Enter amount in words");
+        amountinwordsedit->setMaximumWidth(300);
+        auto *amountinwordshbox = new QHBoxLayout();
+        amountinwordshbox->addWidget(amountinwordslabel);
+        amountinwordshbox->addWidget(amountinwordsedit);
+        amountinwordshbox->addStretch();
 
-    QPushButton *receiptbtn = new QPushButton("Send Receipt");
-    QPushButton *backbtn = new QPushButton("Back");
-    auto btnhbox = new QHBoxLayout();
-    btnhbox->addWidget(receiptbtn);
-    btnhbox->addWidget(backbtn);
+        QPushButton *receiptbtn = new QPushButton("Send Receipt");
+        QPushButton *backbtn = new QPushButton("Back");
+        auto btnhbox = new QHBoxLayout();
+        btnhbox->addWidget(receiptbtn);
+        btnhbox->addWidget(backbtn);
 
-    vlayout->addWidget(title);
-    vlayout->addLayout(schoolhbox);
-    vlayout->addLayout(invoicehbox);
-    vlayout->addWidget(paymentdetails);
-    vlayout->addLayout(methodhbox);
-    vlayout->addLayout(transactionhbox);
-    vlayout->addLayout(senderhbox);
-    vlayout->addLayout(amounthbox);
-    vlayout->addLayout(amountinwordshbox);
-    vlayout->addLayout(btnhbox);
+        vlayout->addWidget(title);
+        vlayout->addLayout(schoolhbox);
+        vlayout->addLayout(invoicehbox);
+        vlayout->addWidget(paymentdetails);
+        vlayout->addLayout(methodhbox);
+        vlayout->addLayout(transactionhbox);
+        vlayout->addLayout(senderhbox);
+        vlayout->addLayout(amounthbox);
+        vlayout->addLayout(amountinwordshbox);
+        vlayout->addLayout(btnhbox);
 
-    connect(backbtn, &QPushButton::clicked, this, [this, schoolcombo, invoicecombo, amountedit]()
-            {
+        connect(backbtn, &QPushButton::clicked, this, [this, schoolcombo, invoicecombo, amountedit]()
+                {
         stack->setCurrentWidget(developerpage);
         if(schoolcombo) schoolcombo->setCurrentIndex(0);
         if(invoicecombo) invoicecombo->clear();
         if(amountedit) amountedit->clear(); });
-    connect(receiptbtn, &QPushButton::clicked, this, [this, amountinwordsedit, schoolcombo, invoicecombo, methodcombo, transactionedit, senderedit, amountedit]()
-            {
+        connect(receiptbtn, &QPushButton::clicked, this, [this, amountinwordsedit, schoolcombo, invoicecombo, methodcombo, transactionedit, senderedit, amountedit]()
+                {
                 QString school = schoolcombo->currentText();
                 QString invoice = invoicecombo->currentText();
                 QString method = methodcombo->currentText();
@@ -7377,155 +8215,155 @@ void SchoolApp::buildReceiptPage()
 }
 void SchoolApp::buildschoolpage()
 {
-    schoolpage = new QWidget();
-    schoolpage->setStyleSheet(setpagestyle());
-    QVBoxLayout *vlayout = new QVBoxLayout(schoolpage);
-    auto title = new QPlainTextEdit("School Details", schoolpage);
-    title->setReadOnly(true);
-    title->setMaximumHeight(55);
+        schoolpage = new QWidget();
+        schoolpage->setStyleSheet(setpagestyle());
+        QVBoxLayout *vlayout = new QVBoxLayout(schoolpage);
+        auto title = new QPlainTextEdit("School Details", schoolpage);
+        title->setReadOnly(true);
+        title->setMaximumHeight(55);
 
-    auto *schoolname = new QLabel("School Name: ");
-    auto *editcheckbox = new QCheckBox("Enable Edit");
-    auto *nameinput = new QLineEdit();
-    nameinput->setText(school_details.name);
-    nameinput->setReadOnly(true);
-    QHBoxLayout *namehbox = new QHBoxLayout();
-    namehbox->addWidget(schoolname);
-    namehbox->addWidget(nameinput);
-    namehbox->addWidget(editcheckbox);
-    namehbox->addStretch();
+        auto *schoolname = new QLabel("School Name: ");
+        auto *editcheckbox = new QCheckBox("Enable Edit");
+        auto *nameinput = new QLineEdit();
+        nameinput->setText(school_details.name);
+        nameinput->setReadOnly(true);
+        QHBoxLayout *namehbox = new QHBoxLayout();
+        namehbox->addWidget(schoolname);
+        namehbox->addWidget(nameinput);
+        namehbox->addWidget(editcheckbox);
+        namehbox->addStretch();
 
-    if (isAdmin())
-    {
-    }
-    else
-    {
-        editcheckbox->hide();
-    }
+        if (isAdmin())
+        {
+        }
+        else
+        {
+            editcheckbox->hide();
+        }
 
-    auto *addresslabel = new QLabel("School Address: ");
-    auto *addressinput = new QLineEdit();
-    addressinput->setText(school_details.address);
-    addressinput->setReadOnly(true);
-    QHBoxLayout *addresshbox = new QHBoxLayout();
-    addresshbox->addWidget(addresslabel);
-    addresshbox->addWidget(addressinput);
-    addresshbox->addStretch();
+        auto *addresslabel = new QLabel("School Address: ");
+        auto *addressinput = new QLineEdit();
+        addressinput->setText(school_details.address);
+        addressinput->setReadOnly(true);
+        QHBoxLayout *addresshbox = new QHBoxLayout();
+        addresshbox->addWidget(addresslabel);
+        addresshbox->addWidget(addressinput);
+        addresshbox->addStretch();
 
-    auto *emailabel = new QLabel("School Email: ");
-    auto *emailinput = new QLineEdit();
-    emailinput->setText(school_details.email);
-    emailinput->setReadOnly(true);
-    QHBoxLayout *emailhbox = new QHBoxLayout();
-    emailhbox->addWidget(emailabel);
-    emailhbox->addWidget(emailinput);
-    emailhbox->addStretch();
+        auto *emailabel = new QLabel("School Email: ");
+        auto *emailinput = new QLineEdit();
+        emailinput->setText(school_details.email);
+        emailinput->setReadOnly(true);
+        QHBoxLayout *emailhbox = new QHBoxLayout();
+        emailhbox->addWidget(emailabel);
+        emailhbox->addWidget(emailinput);
+        emailhbox->addStretch();
 
-    auto *mottolabel = new QLabel("School Motto: ");
-    auto *mottoinput = new QLineEdit();
-    mottoinput->setText(school_details.motto);
-    mottoinput->setReadOnly(true);
-    QHBoxLayout *mottobox = new QHBoxLayout();
-    mottobox->addWidget(mottolabel);
-    mottobox->addWidget(mottoinput);
-    mottobox->addStretch();
+        auto *mottolabel = new QLabel("School Motto: ");
+        auto *mottoinput = new QLineEdit();
+        mottoinput->setText(school_details.motto);
+        mottoinput->setReadOnly(true);
+        QHBoxLayout *mottobox = new QHBoxLayout();
+        mottobox->addWidget(mottolabel);
+        mottobox->addWidget(mottoinput);
+        mottobox->addStretch();
 
-    QLabel *SchoolHeadLabel = new QLabel("School Head (HOI): ");
-    QLineEdit *schoolheadinput = new QLineEdit();
-    schoolheadinput->setText(school_details.school_head);
-    schoolheadinput->setReadOnly(true);
-    QHBoxLayout *schoolheadhbox = new QHBoxLayout();
-    schoolheadhbox->addWidget(SchoolHeadLabel);
-    schoolheadhbox->addWidget(schoolheadinput);
-    schoolheadhbox->addStretch();
+        QLabel *SchoolHeadLabel = new QLabel("School Head (HOI): ");
+        QLineEdit *schoolheadinput = new QLineEdit();
+        schoolheadinput->setText(school_details.school_head);
+        schoolheadinput->setReadOnly(true);
+        QHBoxLayout *schoolheadhbox = new QHBoxLayout();
+        schoolheadhbox->addWidget(SchoolHeadLabel);
+        schoolheadhbox->addWidget(schoolheadinput);
+        schoolheadhbox->addStretch();
 
-    auto *setheadlabel = new QLabel("Set School Head(HOI): ");
-    auto *headcombo = new QComboBox();
-    if (teachermodel->rowCount() <= 0)
-        LoadTeachers();
-    headcombo->setModel(teachermodel);
-    auto *setschoolheadbtn = new QPushButton("add");
-    QHBoxLayout *setschoolheadhbox = new QHBoxLayout();
-    setschoolheadhbox->addWidget(setheadlabel);
-    setschoolheadhbox->addWidget(headcombo);
-    setschoolheadhbox->addWidget(setschoolheadbtn);
-    setschoolheadhbox->addStretch();
+        auto *setheadlabel = new QLabel("Set School Head(HOI): ");
+        auto *headcombo = new QComboBox();
+        if (teachermodel->rowCount() <= 0)
+            LoadTeachers();
+        headcombo->setModel(teachermodel);
+        auto *setschoolheadbtn = new QPushButton("add");
+        QHBoxLayout *setschoolheadhbox = new QHBoxLayout();
+        setschoolheadhbox->addWidget(setheadlabel);
+        setschoolheadhbox->addWidget(headcombo);
+        setschoolheadhbox->addWidget(setschoolheadbtn);
+        setschoolheadhbox->addStretch();
 
-    auto *removeheadlabel = new QLabel("Remove Current School Head(HOI): ");
-    auto *removeheadbtn = new QPushButton("Remove");
-    QHBoxLayout *removeheadhbox = new QHBoxLayout();
-    removeheadhbox->addWidget(removeheadlabel);
-    removeheadhbox->addWidget(removeheadbtn);
-    removeheadhbox->addStretch();
+        auto *removeheadlabel = new QLabel("Remove Current School Head(HOI): ");
+        auto *removeheadbtn = new QPushButton("Remove");
+        QHBoxLayout *removeheadhbox = new QHBoxLayout();
+        removeheadhbox->addWidget(removeheadlabel);
+        removeheadhbox->addWidget(removeheadbtn);
+        removeheadhbox->addStretch();
 
-    auto *savebtn = new QPushButton("Save Changes");
-    auto *backbtn = new QPushButton("Back");
-    QHBoxLayout *btnhbox = new QHBoxLayout();
-    btnhbox->addWidget(savebtn);
-    btnhbox->addWidget(backbtn);
+        auto *savebtn = new QPushButton("Save Changes");
+        auto *backbtn = new QPushButton("Back");
+        QHBoxLayout *btnhbox = new QHBoxLayout();
+        btnhbox->addWidget(savebtn);
+        btnhbox->addWidget(backbtn);
 
-    vlayout->addWidget(title);
-    vlayout->addLayout(namehbox);
-    vlayout->addLayout(addresshbox);
-    vlayout->addLayout(emailhbox);
-    vlayout->addLayout(mottobox);
-    vlayout->addLayout(schoolheadhbox);
-    vlayout->addLayout(setschoolheadhbox);
-    vlayout->addLayout(removeheadhbox);
-    vlayout->addLayout(btnhbox);
+        vlayout->addWidget(title);
+        vlayout->addLayout(namehbox);
+        vlayout->addLayout(addresshbox);
+        vlayout->addLayout(emailhbox);
+        vlayout->addLayout(mottobox);
+        vlayout->addLayout(schoolheadhbox);
+        vlayout->addLayout(setschoolheadhbox);
+        vlayout->addLayout(removeheadhbox);
+        vlayout->addLayout(btnhbox);
 
-    auto *bilingstatus = new QPlainTextEdit("Subscription Status: ");
-    bilingstatus->setReadOnly(true);
-    bilingstatus->setMaximumHeight(55);
-    vlayout->addWidget(bilingstatus);
+        auto *bilingstatus = new QPlainTextEdit("Subscription Status: ");
+        bilingstatus->setReadOnly(true);
+        bilingstatus->setMaximumHeight(55);
+        vlayout->addWidget(bilingstatus);
 
-    auto *statuslabel = new QLabel("Status: ");
-    auto *statusvalue = new QLineEdit();
-    statusvalue->setText(school_details.subscription_status);
-    statusvalue->setReadOnly(true);
-    QHBoxLayout *statushbox = new QHBoxLayout();
-    statushbox->addWidget(statuslabel);
-    statushbox->addWidget(statusvalue);
-    statushbox->addStretch();
-    vlayout->addLayout(statushbox);
+        auto *statuslabel = new QLabel("Status: ");
+        auto *statusvalue = new QLineEdit();
+        statusvalue->setText(school_details.subscription_status);
+        statusvalue->setReadOnly(true);
+        QHBoxLayout *statushbox = new QHBoxLayout();
+        statushbox->addWidget(statuslabel);
+        statushbox->addWidget(statusvalue);
+        statushbox->addStretch();
+        vlayout->addLayout(statushbox);
 
-    auto *invoicelabel = new QLabel("download invoice:");
-    auto *invoicebtn = new QPushButton("download");
-    QHBoxLayout *invoicehbox = new QHBoxLayout();
-    invoicehbox->addWidget(invoicelabel);
-    invoicehbox->addWidget(invoicebtn);
-    invoicehbox->addStretch();
+        auto *invoicelabel = new QLabel("download invoice:");
+        auto *invoicebtn = new QPushButton("download");
+        QHBoxLayout *invoicehbox = new QHBoxLayout();
+        invoicehbox->addWidget(invoicelabel);
+        invoicehbox->addWidget(invoicebtn);
+        invoicehbox->addStretch();
 
-    auto *receiplabel = new QLabel("download receipt:");
-    auto *receiptbtn = new QPushButton("download");
-    QHBoxLayout *receipthbox = new QHBoxLayout();
-    receipthbox->addWidget(receiplabel);
-    receipthbox->addWidget(receiptbtn);
-    receipthbox->addStretch();
+        auto *receiplabel = new QLabel("download receipt:");
+        auto *receiptbtn = new QPushButton("download");
+        QHBoxLayout *receipthbox = new QHBoxLayout();
+        receipthbox->addWidget(receiplabel);
+        receipthbox->addWidget(receiptbtn);
+        receipthbox->addStretch();
 
-    vlayout->addLayout(invoicehbox);
-    vlayout->addLayout(receipthbox);
-    vlayout->addStretch();
+        vlayout->addLayout(invoicehbox);
+        vlayout->addLayout(receipthbox);
+        vlayout->addStretch();
 
-    if (!isAdmin())
-    {
-        savebtn->hide();
-        receiplabel->hide();
-        receiptbtn->hide();
-        invoicelabel->hide();
-        invoicebtn->hide();
-        statuslabel->hide();
-        statusvalue->hide();
-        bilingstatus->hide();
-        setheadlabel->hide();
-        headcombo->hide();
-        setschoolheadbtn->hide();
-        removeheadbtn->hide();
-        removeheadlabel->hide();
-    }
-    // setting edit if toggle it enable editing of school details and if not it will be read only. only admin can edit school details
-    connect(editcheckbox, &QCheckBox::toggled, this, [this, editcheckbox, nameinput, emailinput, mottoinput, savebtn](bool checked)
-            {
+        if (!isAdmin())
+        {
+            savebtn->hide();
+            receiplabel->hide();
+            receiptbtn->hide();
+            invoicelabel->hide();
+            invoicebtn->hide();
+            statuslabel->hide();
+            statusvalue->hide();
+            bilingstatus->hide();
+            setheadlabel->hide();
+            headcombo->hide();
+            setschoolheadbtn->hide();
+            removeheadbtn->hide();
+            removeheadlabel->hide();
+        }
+        // setting edit if toggle it enable editing of school details and if not it will be read only. only admin can edit school details
+        connect(editcheckbox, &QCheckBox::toggled, this, [this, editcheckbox, nameinput, emailinput, mottoinput, savebtn](bool checked)
+                {
         if(!isAdmin()){
             QMessageBox::warning(this,"Permission Denied","Only school administrators can edit school details!");
             editcheckbox->setChecked(false);
@@ -7550,8 +8388,8 @@ void SchoolApp::buildschoolpage()
             mottoinput->setReadOnly(true);
             savebtn->setEnabled(false);
         } });
-    connect(setschoolheadbtn, &QPushButton::clicked, this, [=, this]
-            {
+        connect(setschoolheadbtn, &QPushButton::clicked, this, [=, this]
+                {
         if(!isAdmin()){
             QMessageBox::warning(this,"Permission Denied","Only school administrators can set the school head!");
             return;
@@ -7621,8 +8459,8 @@ void SchoolApp::buildschoolpage()
                 },Qt::QueuedConnection);
              }
         }); });
-    connect(removeheadbtn, &QPushButton::clicked, this, [=, this]()
-            {
+        connect(removeheadbtn, &QPushButton::clicked, this, [=, this]()
+                {
         if(!isAdmin()){
             QMessageBox::warning(this,"Permission Denied","Only school administrators can remove the school head!");
             return;
@@ -7682,8 +8520,8 @@ void SchoolApp::buildschoolpage()
                 },Qt::QueuedConnection);
             }
         }); });
-    connect(invoicebtn, &QPushButton::clicked, this, [this, invoicebtn, receiptbtn, backbtn, savebtn]()
-            {
+        connect(invoicebtn, &QPushButton::clicked, this, [this, invoicebtn, receiptbtn, backbtn, savebtn]()
+                {
         invoicebtn->setEnabled(false);
         receiptbtn->setEnabled(false);
         backbtn->setEnabled(false);
@@ -7713,8 +8551,8 @@ void SchoolApp::buildschoolpage()
         savebtn->setEnabled(true); 
 
         QMessageBox::information(this,"Invoice Generated","The invoice has been generated and saved to "+filepath); });
-    connect(receiptbtn, &QPushButton::clicked, this, [this, receiptbtn, invoicebtn, backbtn, savebtn]()
-            {
+        connect(receiptbtn, &QPushButton::clicked, this, [this, receiptbtn, invoicebtn, backbtn, savebtn]()
+                {
         receiptbtn->setEnabled(false);
         invoicebtn->setEnabled(false);
         backbtn->setEnabled(false);
@@ -7743,10 +8581,10 @@ void SchoolApp::buildschoolpage()
         savebtn->setEnabled(true); 
         QMessageBox::information(this,"Receipt Generated","The receipt has been generated and saved to "+filepath); });
 
-    connect(backbtn, &QPushButton::clicked, this, [this, statusvalue, nameinput, addressinput, emailinput, mottoinput]()
-            { stack->setCurrentWidget(homepage); });
-    connect(savebtn, &QPushButton::clicked, this, [this, editcheckbox, nameinput, addressinput, emailinput, mottoinput, savebtn, backbtn, receiptbtn, invoicebtn]()
-            {
+        connect(backbtn, &QPushButton::clicked, this, [this, statusvalue, nameinput, addressinput, emailinput, mottoinput]()
+                { stack->setCurrentWidget(homepage); });
+        connect(savebtn, &QPushButton::clicked, this, [this, editcheckbox, nameinput, addressinput, emailinput, mottoinput, savebtn, backbtn, receiptbtn, invoicebtn]()
+                {
         backbtn->setEnabled(false);
         savebtn->setEnabled(false);
         receiptbtn->setEnabled(false);
@@ -7825,11 +8663,11 @@ void SchoolApp::buildschoolpage()
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
-    app.setWindowIcon(QIcon(":/assets/appicon.png"));
+        QApplication app(argc, argv);
+        app.setWindowIcon(QIcon(":/assets/appicon.png"));
 
-    SchoolApp manage;
-    manage.adaptiveScreenSize();
-    manage.show();
-    return app.exec();
+        SchoolApp manage;
+        manage.adaptiveScreenSize();
+        manage.show();
+        return app.exec();
 }

@@ -50,7 +50,9 @@
 #include "xlsxdocument.h"
 #include "Billing.h"
 #include "SchoolModel.h"
-#include<functional>
+#include <QButtonGroup>
+#include <functional>
+#include "TermDate.h"
 
 class SchoolApp : public QMainWindow
 {
@@ -83,7 +85,7 @@ public:
     void setloadedSubject(const std::string &grade, const std::string &exam, const std::string &subject,
                           bool full_paper, int papa_number);
     void LoadStudentsScores(const std::string &grade, const std::string &exam, MeritListModel *model, bool full_paper,
-            const std::function<void(bool)>&finished);
+                            const std::function<void(bool)> &finished,std::vector<School::exam_weight>exams={});
     void GradePerformance(const std::string &grade, const std::string &exam);
     void Analysis();
     void LoadSchools();
@@ -108,7 +110,7 @@ public:
     std::map<std::string, ScoreRow> inputscore_tracker;
     QVBoxLayout *enterscorelayout;
     void saving_scores(const std::string &exam, const std::string &subject, int max, int paper_number = 0, bool full_paper = false,
-                                std::function<void(bool)>finished=nullptr);
+                       std::function<void(bool)> finished = nullptr);
     void adaptiveScreenSize();
     SchoolClient client;
     std::string LoadFile(const std::string &path);
@@ -116,7 +118,7 @@ public:
     void AnalysisBreakdown(QXlsx::Document &xlsx, const ExportMerit &data);
     void MeritList(QXlsx::Document &xlsx, const ExportMerit &data);
     void GetLatestInvoice_Receipt();
-    void buildClassListpdf(const QString &filepath, const QString &grade_name, const School::StudentList & studentlist);
+    void buildClassListpdf(const QString &filepath, const QString &grade_name, const School::StudentList &studentlist);
 
 private slots:
     void onStudentClicked();
@@ -152,7 +154,7 @@ private:
     std::vector<std::pair<QCheckBox *, QComboBox *>> grade_rows;
     std::vector<QCheckBox *> checkbox_vector;
     std::vector<QCheckBox *> checksubjectvec;
-    void Generate_StudentReport(const Studentmerit &student, const Return_Grade &grade, const std::string &exam);
+    void Generate_StudentReport(const Studentmerit &student, const Return_Grade &grade, const std::string &exam,const TermDates& t_dated);
     std::unordered_map<std::string, std::pair<QWidget *, MeritListModel *>> studegrademodels;
 
     QTableView *merittable = nullptr;
@@ -246,8 +248,13 @@ private:
     int currentTeacherCode{-1};
     QPushButton *addsubbtn{nullptr}, *backbtn{nullptr}, *savebtn{nullptr}, *delbtn;
 
+    // combined exam widgets
+    QMap<QCheckBox *, QLineEdit *> combinedexam_tracker;
+    QVector<QCheckBox *> combinedexam_grades;
+    QVector<QHBoxLayout*>examrowlayout_tracker;
+    void CreateCombinedExam(QVBoxLayout  *v_layout);
+
     // create exam page
-    QListView *grades_exam;
     QLineEdit *examnameinput;
     QComboBox *termcombo;
     // manage exampage

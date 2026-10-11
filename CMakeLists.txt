@@ -22,7 +22,7 @@ add_executable(nyolapp WIN32
         SchoolApp.cpp SchoolApp.h ScoreRow.h TeacherModel.h TeacherModel.cpp
         GradeModel.h GradeModel.cpp MeritListModel.cpp MeritListModel.h UserContext.h UserSchool.h
         ExamListModel.h ExamListModel.cpp SubjectModel.h SubjectModel.cpp SubjectBreakdown.h
-        Tutor.h Tutor.cpp 
+        Tutor.h Tutor.cpp TermDate.h
         School.grpc.pb.h School.pb.h School.grpc.pb.cc School.pb.cc
         Student.h Student.cpp
         SchoolClient.h SchoolClient.cpp Studentmerit.h Studentmerit.cpp

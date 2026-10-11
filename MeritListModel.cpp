@@ -19,7 +19,14 @@ void MeritListModel::setSubject_order()
 {
     if (s_category == "JUNIOR")
     {
-        subjectheader = {{"English", "ENG"}, {"Kiswahili", "KISW"}, {"Mathematics", "MATH"}, {"Integrated Science", "I-SCI"}, {"Agriculture", "AGR"}, {"Social Studies", "SST"}, {"Christian Religious Education", "CRE"}, {"Creative Arts & Sports", "CAS"}, {"Pre-technical Studies", "PRE-TEC"}, {"Environmental Activities", "ENV"}, {"English Language Activities", "ENG"}, {"Mathematical Activities", "MATH"}, {"Science & Technology", "SC&TECH"}, {"Christian Religious Education Activities", "CRE"}, {"Creative Activities", "CA"}, {"Agriculture & Nutrition", "AGR-NT"}, {"Kiswahili Language Activities", "KISW"}};
+        subjectheader = {{"English", "ENG"}, {"Kiswahili", "KISW"}, {"Mathematics", "MATH"}, 
+        {"Integrated Science", "I-SCI"}, {"Agriculture", "AGR"}, {"Social Studies", "SST"}, 
+        {"Christian Religious Education", "CRE"}, {"Creative Arts & Sports", "CAS"}, 
+        {"Pre-technical Studies", "PRE-TEC"}, {"Environmental Activities", "ENV"}, 
+        {"English Language Activities", "ENG"}, {"Mathematical Activities", "MATH"}, 
+        {"Science & Technology", "SC&TECH"}, {"Christian Religious Education Activities", "CRE"}, 
+        {"Creative Activities", "CA"}, {"Agriculture & Nutrition", "AGR-NT"}, {"Kiswahili Language Activities", "KISW"},
+        {"Language Activities","LANG"},{"Reading Activities","READ"}};
     }
     else
     {
